@@ -26,6 +26,10 @@ class PriceFormatter {
           : ''}${_number.format(paise.abs() / 100)}';
 
   /// 0.4213 -> "+0.42%"
-  static String percent(double value) =>
-      '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}%';
+  /// Rounds before choosing the sign, so -0.001 shows "0.00%", not "-0.00%".
+  static String percent(double value) {
+    final rounded = (value * 100).round() / 100;
+    if (rounded == 0) return '0.00%';
+    return '${rounded > 0 ? '+' : ''}${rounded.toStringAsFixed(2)}%';
+  }
 }

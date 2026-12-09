@@ -26,11 +26,14 @@ class DatabaseHelper {
   /// Starting wallet balance: ₹1,00,000.00 in paise.
   static const int initialWalletBalance = 10000000;
 
-  Database? _database;
+  /// Cached so concurrent first callers share one open, not one each.
+  Future<Database>? _database;
 
-  Future<Database> get database async {
-    return _database ??= await _initDatabase();
-  }
+  Future<Database> get database =>
+      _database ??= _initDatabase().catchError((Object e) {
+        _database = null; // allow a retry after a failed open
+        throw e;
+      });
 
   Future<Database> _initDatabase() async {
     final directory = await getApplicationDocumentsDirectory();
@@ -111,7 +114,8 @@ class DatabaseHelper {
   }
 
   Future<void> close() async {
-    await _database?.close();
+    final db = _database;
     _database = null;
+    await (await db)?.close();
   }
 }

@@ -1,7 +1,5 @@
 import 'dart:math';
 
-// fake_async ships with flutter_test; not added to pubspec to keep this change scoped.
-// ignore: depend_on_referenced_packages
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
