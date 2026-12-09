@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../../../core/utils/app_logger.dart';
+import '../../../../core/router/app_router.dart';
 import '../../../market_data/presentation/cubit/market_cubit.dart';
 import '../../domain/entities/watchlist.dart';
 import '../cubit/watchlists_cubit.dart';
@@ -52,9 +53,8 @@ class WatchlistDetailPage extends StatelessWidget {
       );
   }
 
-  void _openTrade(String symbol) {
-    // TODO: navigate to the trade page once it exists.
-    appLogger.i('Open trade for $symbol');
+  void _openTrade(BuildContext context, String symbol) {
+    context.push(AppRoutes.trade(symbol));
   }
 
   @override
@@ -116,7 +116,7 @@ class WatchlistDetailPage extends StatelessWidget {
                       child: StockRow(
                         symbol: symbol,
                         index: index,
-                        onTap: () => _openTrade(symbol),
+                        onTap: () => _openTrade(context, symbol),
                       ),
                     );
                   },

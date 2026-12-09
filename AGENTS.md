@@ -13,7 +13,7 @@ lib/
   core/
     database/database_helper.dart   # Singleton; app_database.db v2; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
     di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository
-    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview
+    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
   features/
@@ -25,13 +25,16 @@ lib/
       presentation/cubit/market_cubit.dart   # MarketCubit: MarketState(Map<symbol, Stock>) refreshed on every tick; starts the service; ticksPerSecond / setTickRate()
       presentation/pages/market_overview_page.dart  # all 10 stocks; AppBar tick-rate menu (1..200/s); opened from the WatchlistsPage AppBar chart icon
       presentation/widgets/market_overview_row.dart # stateful row: own-symbol distinct subscription + green/red flash AnimationController
+    trade/
+      domain/entities/order_side.dart              # enum OrderSide { buy, sell } with label
+      presentation/pages/trade_ticket_page.dart    # Buy/Sell form: live LTP (BlocSelector), qty (digits only, >0), order value = qty*LTP, placeholder wallet; submit only logs
     watchlist/
       domain/entities/watchlist.dart         # Watchlist(int id, name, symbols): unique symbols, ordered; id = DB row id
       domain/repositories/watchlist_repository.dart   # abstract WatchlistRepository
       data/repositories/watchlist_repository_impl.dart # sqflite impl via DatabaseHelper; .withDatabase(db) for tests
       presentation/cubit/watchlists_cubit.dart (+ watchlists_state.dart)  # load() + CRUD + add/remove/move; persists via repository
       presentation/pages/watchlists_page.dart       # list; create/rename (name dialog, unique case-insensitive), delete (confirm)
-      presentation/pages/watchlist_detail_page.dart # ReorderableListView (ValueKey(symbol)), swipe-to-remove + Undo, add via picker
+      presentation/pages/watchlist_detail_page.dart # ReorderableListView (ValueKey(symbol)), swipe-to-remove + Undo, add via picker; row tap -> /trade/:symbol
       presentation/widgets/stock_row.dart           # BlocSelector on MarketCubit -> rebuilds only on its own symbol's tick
       presentation/widgets/{stock_picker_dialog,watchlist_name_dialog}.dart
 test/
@@ -39,6 +42,7 @@ test/
   features/watchlist/watchlists_cubit_test.dart           # against in-memory SQLite, incl. simulated restart
   features/watchlist/watchlist_repository_impl_test.dart  # SQL behaviour, FK, v1->v2 upgrade
   features/market_data/market_overview_page_test.dart  # rows, flash colour/fade, tick-rate menu at 50/s
+  features/trade/trade_ticket_page_test.dart  # navigation from a watchlist row, validation, live value, sell toggle
   helpers/test_database.dart        # openTestDatabase(): in-memory sqflite_common_ffi DB with the app schema
   helpers/in_memory_watchlist_repository.dart  # fake repo for widget tests
   widget_test.dart                  # end-to-end app flow (create list, add stock, live price, drag reorder, swipe remove)
@@ -89,12 +93,15 @@ test/
 |---------|--------|-------|
 | Project setup (deps, core/, DI, DB helper) | Done | No feature UI or logic yet |
 | Market data engine | Done | Service + models + MarketCubit; prices not persisted |
-| Watchlists UI | Done | Row tap only logs the symbol |
+| Watchlists UI | Done | Row tap opens the trade ticket |
 | Watchlists persistence (SQLite) | Done | Repository + cubit wiring; DB v2 |
+| Trade ticket UI | Done (UI only) | Submit only logs the order; wallet balance is a placeholder constant |
 | Market overview | Done | Flash on tick, tick-rate control; not profiled on a real device yet |
 
 ## Next Up
-- Trade page: `WatchlistDetailPage._openTrade(symbol)` currently only logs. Add a route in `app_router.dart` and navigate from there.
+- Order logic: replace `_TradeTicketPageState._submit` (currently logs via appLogger) with real order placement.
+- Wallet: replace `kPlaceholderWalletBalancePaise` (₹1,00,000) in trade_ticket_page.dart with real wallet state. Nothing checks the balance yet.
+- Market overview rows don't open the ticket yet; only watchlist rows do.
 - No user-facing error when a DB write fails: the cubit only logs and reloads.
 - flutter_screenutil is not wired yet (no `ScreenUtilInit`).
 
@@ -104,3 +111,4 @@ test/
 - 2026-12-09: Watchlists UI: multiple in-memory watchlists (create/rename/delete), detail page with live prices, picker to add stocks, drag reorder, swipe remove with undo. Added go_router, MarketCubit, PriceFormatter and appLogger. Replaced the demo counter app and its test.
 - 2026-12-09: Watchlist persistence: DB v2 schema (with v1 upgrade), WatchlistRepository + sqflite impl, cubit loads on start and persists every edit; watchlist ids are now int; dev dep sqflite_common_ffi for tests.
 - 2026-12-09: Market overview page (`/market`): live rows with up/down flash, tick-rate menu; MarketCubit gained ticksPerSecond/setTickRate; chart icon on WatchlistsPage AppBar.
+- 2026-12-09: Trade ticket UI (`/trade/:symbol`): side selector, quantity validation, live LTP and order value, placeholder wallet, submit logs only. Watchlist row tap now opens it.
