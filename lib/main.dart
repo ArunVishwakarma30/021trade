@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'core/di/injection_container.dart';
 import 'core/router/app_router.dart';
+import 'core/router/navigation_logger.dart';
 import 'features/market_data/data/services/market_data_service.dart';
 import 'features/market_data/presentation/cubit/market_cubit.dart';
 import 'features/trade/domain/repositories/portfolio_unit_of_work.dart';
@@ -39,7 +40,10 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
-  late final GoRouter _router = createAppRouter();
+  final AppRouteObserver _routeObserver = AppRouteObserver();
+  late final GoRouter _router = createAppRouter(
+    observers: [_routeObserver, NavigationLogger()],
+  );
 
   @override
   void dispose() {
@@ -49,8 +53,11 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    return RepositoryProvider<PortfolioUnitOfWork>.value(
-      value: widget.portfolio,
+    return MultiRepositoryProvider(
+      providers: [
+        RepositoryProvider<AppRouteObserver>.value(value: _routeObserver),
+        RepositoryProvider<PortfolioUnitOfWork>.value(value: widget.portfolio),
+      ],
       child: MultiBlocProvider(
         providers: [
           BlocProvider(

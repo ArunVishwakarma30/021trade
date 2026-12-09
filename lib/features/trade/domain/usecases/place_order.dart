@@ -14,62 +14,91 @@ class PlaceOrder {
   final PortfolioUnitOfWork _portfolio;
   final DateTime Function() _clock;
 
-  Future<OrderReceipt> call(OrderRequest order) {
+  /// Checks [order] against a balance and held quantity, without changing
+  /// anything. Returns the rejection, or null if the order may proceed.
+  ///
+  /// Used by the ticket to block Submit as the user types, and again inside
+  /// the transaction with the stored values, so both apply the same rules.
+  static OrderRejection? validate(
+    OrderRequest order, {
+    required int balance,
+    required int heldQuantity,
+  }) {
+    final invalid = _checkInput(order);
+    if (invalid != null) return invalid;
+    return switch (order.side) {
+      OrderSide.buy when balance < order.value => InsufficientFunds(
+        required: order.value,
+        available: balance,
+      ),
+      OrderSide.sell when heldQuantity < order.quantity => InsufficientHoldings(
+        requested: order.quantity,
+        held: heldQuantity,
+      ),
+      _ => null,
+    };
+  }
+
+  static InvalidOrder? _checkInput(OrderRequest order) {
     if (order.quantity <= 0) {
-      throw const InvalidOrder('Quantity must be greater than 0');
+      return const InvalidOrder('Quantity must be greater than 0');
     }
-    if (order.price <= 0) {
-      throw const InvalidOrder('Price is not available');
-    }
+    if (order.price <= 0) return const InvalidOrder('Price is not available');
+    return null;
+  }
 
-    return _portfolio.run((wallet, holdings) async {
-      final balance = await wallet.getBalance();
-      final holding = await holdings.getHolding(order.symbol);
+  /// Executes [order] and records it in the order history, atomically.
+  Future<OrderReceipt> call(OrderRequest order) async {
+    final invalid = _checkInput(order);
+    if (invalid != null) throw invalid;
+
+    return _portfolio.run((tx) async {
+      final balance = await tx.wallet.getBalance();
+      final holding = await tx.holdings.getHolding(order.symbol);
+      final heldQty = holding?.quantity ?? 0;
+      final rejection = validate(
+        order,
+        balance: balance,
+        heldQuantity: heldQty,
+      );
+      if (rejection != null) throw rejection;
+
       final value = order.value;
-
+      final OrderReceipt receipt;
       switch (order.side) {
         case OrderSide.buy:
-          if (balance < value) {
-            throw InsufficientFunds(required: value, available: balance);
-          }
-          final heldQty = holding?.quantity ?? 0;
           final newQty = heldQty + order.quantity;
           final heldCost = heldQty * (holding?.avgCost ?? 0);
           final newAvg = roundedDiv(heldCost + value, newQty);
-          await holdings.saveHolding(
+          await tx.holdings.saveHolding(
             Holding(symbol: order.symbol, quantity: newQty, avgCost: newAvg),
           );
-          await wallet.setBalance(balance - value);
-          return _receipt(order, balance - value, newQty, newAvg);
+          await tx.wallet.setBalance(balance - value);
+          receipt = _receipt(order, balance - value, newQty, newAvg);
 
         case OrderSide.sell:
-          final heldQty = holding?.quantity ?? 0;
-          if (holding == null || heldQty < order.quantity) {
-            throw InsufficientHoldings(
-              requested: order.quantity,
-              held: heldQty,
-            );
-          }
           final newQty = heldQty - order.quantity;
           if (newQty == 0) {
-            await holdings.deleteHolding(order.symbol);
+            await tx.holdings.deleteHolding(order.symbol);
           } else {
-            await holdings.saveHolding(
+            await tx.holdings.saveHolding(
               Holding(
                 symbol: order.symbol,
                 quantity: newQty,
-                avgCost: holding.avgCost,
+                avgCost: holding!.avgCost,
               ),
             );
           }
-          await wallet.setBalance(balance + value);
-          return _receipt(
+          await tx.wallet.setBalance(balance + value);
+          receipt = _receipt(
             order,
             balance + value,
             newQty,
-            newQty == 0 ? null : holding.avgCost,
+            newQty == 0 ? null : holding!.avgCost,
           );
       }
+      await tx.orders.recordOrder(receipt);
+      return receipt;
     });
   }
 

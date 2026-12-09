@@ -2,8 +2,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
-import 'package:test_app/core/router/app_router.dart';
 import 'package:test_app/core/utils/price_formatter.dart';
 import 'package:test_app/features/market_data/data/services/market_data_service.dart';
 import 'package:test_app/features/portfolio/presentation/pages/portfolio_page.dart';
@@ -11,7 +9,6 @@ import 'package:test_app/features/portfolio/presentation/widgets/holding_row.dar
 import 'package:test_app/features/trade/domain/entities/holding.dart';
 import 'package:test_app/features/trade/presentation/pages/order_confirmation_page.dart';
 import 'package:test_app/features/trade/presentation/pages/trade_ticket_page.dart';
-import 'package:test_app/features/watchlist/presentation/pages/watchlists_page.dart';
 import 'package:test_app/main.dart';
 
 import '../../helpers/in_memory_portfolio.dart';
@@ -41,10 +38,7 @@ Future<MarketDataService> _openPortfolio(
     ),
   );
   await tester.pump();
-  // No in-app entry point yet; navigate via the router.
-  GoRouter.of(
-    tester.element(find.byType(WatchlistsPage)),
-  ).push(AppRoutes.portfolio);
+  await tester.tap(find.byTooltip('Holdings'));
   await _frames(tester);
   return service;
 }

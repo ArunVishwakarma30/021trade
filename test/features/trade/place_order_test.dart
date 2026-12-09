@@ -125,10 +125,19 @@ void main() {
 
   test('a failure mid-transaction rolls back every write', () async {
     await expectLater(
-      portfolio.run((wallet, holdings) async {
-        await wallet.setBalance(1);
-        await holdings.saveHolding(
+      portfolio.run((tx) async {
+        await tx.wallet.setBalance(1);
+        await tx.holdings.saveHolding(
           const Holding(symbol: 'TCS', quantity: 1, avgCost: 1),
+        );
+        await tx.orders.recordOrder(
+          OrderReceipt(
+            order: buy('TCS', 1, 1),
+            balanceAfter: 1,
+            holdingQuantityAfter: 1,
+            avgCostAfter: 1,
+            executedAt: DateTime(2026),
+          ),
         );
         throw StateError('boom');
       }),
@@ -136,6 +145,50 @@ void main() {
     );
     expect(await balance(), 10000000);
     expect(await holding('TCS'), isNull);
+    expect(await portfolio.orders.getOrders(), isEmpty);
+  });
+
+  test('every executed order is recorded; rejected ones are not', () async {
+    var t = 0;
+    final clocked = PlaceOrder(
+      portfolio,
+      clock: () => DateTime.utc(2026, 1, 1, 9, 15, t++),
+    );
+    await clocked(buy('TCS', 2, 410000));
+    await expectLater(
+      clocked(sell('ITC', 1, 46500)),
+      throwsA(isA<OrderRejection>()),
+    );
+    await clocked(sell('TCS', 1, 412345));
+
+    final orders = await portfolio.orders.getOrders();
+    expect(orders.map((o) => (o.side, o.symbol, o.quantity, o.price)), [
+      (OrderSide.sell, 'TCS', 1, 412345), // newest first
+      (OrderSide.buy, 'TCS', 2, 410000),
+    ]);
+    expect(orders.first.value, 412345);
+    expect(orders.first.balanceAfter, await balance());
+    expect(orders.last.balanceAfter, 10000000 - 820000);
+    expect(orders.first.executedAt.toUtc(), DateTime.utc(2026, 1, 1, 9, 15, 1));
+  });
+
+  test('validate mirrors the execution rules', () {
+    OrderRejection? v(OrderRequest o, {int balance = 1000, int held = 0}) =>
+        PlaceOrder.validate(o, balance: balance, heldQuantity: held);
+    expect(v(buy('X', 1, 1000)), isNull); // exactly affordable
+    expect(v(buy('X', 1, 1001)), isA<InsufficientFunds>());
+    expect(v(buy('X', 0, 10)), isA<InvalidOrder>());
+    expect(v(sell('X', 1, 10)), isA<InsufficientHoldings>());
+    expect(v(sell('X', 3, 10), held: 3), isNull);
+    expect(v(sell('X', 4, 10), held: 3), isA<InsufficientHoldings>());
+    expect(
+      v(buy('X', 3, 50000), balance: 100000)!.message,
+      'Insufficient balance: order value ₹1,500.00, available ₹1,000.00',
+    );
+    expect(
+      v(sell('X', 1, 10))!.message,
+      "You don't hold any shares of this stock",
+    );
   });
 
   test('concurrent orders cannot overspend', () async {
@@ -166,6 +219,40 @@ void main() {
       throwsA(isA<DatabaseException>()),
     );
   });
+
+  test(
+    'upgrading a v3 database adds the orders table and keeps data',
+    () async {
+      sqfliteFfiInit();
+      final path =
+          '${await databaseFactoryFfi.getDatabasesPath()}/v3_upgrade.db';
+      await databaseFactoryFfi.deleteDatabase(path);
+      final v3 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 3,
+          onCreate: (db, _) => DatabaseHelper.onUpgrade(db, 1, 3),
+        ),
+      );
+      await v3.update(DatabaseHelper.walletTable, {'balance': 123});
+      await v3.close();
+
+      final v4 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: DatabaseHelper.databaseVersion,
+          onConfigure: DatabaseHelper.onConfigure,
+          onCreate: DatabaseHelper.onCreate,
+          onUpgrade: DatabaseHelper.onUpgrade,
+        ),
+      );
+      final upgraded = PortfolioUnitOfWorkImpl.withDatabase(v4);
+      expect(await upgraded.wallet.getBalance(), 123);
+      expect(await upgraded.orders.getOrders(), isEmpty);
+      await v4.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    },
+  );
 
   test('upgrading a v2 database adds a seeded wallet and holdings', () async {
     sqfliteFfiInit();

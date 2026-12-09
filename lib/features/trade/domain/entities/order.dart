@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../../core/utils/price_formatter.dart';
+
 import 'order_side.dart';
 
 /// An order to execute at [price] (paise per share).
@@ -73,7 +75,9 @@ class InsufficientFunds extends OrderRejection {
   final int available;
 
   @override
-  String get message => 'Insufficient balance';
+  String get message =>
+      'Insufficient balance: order value ${PriceFormatter.price(required)}, '
+      'available ${PriceFormatter.price(available)}';
 }
 
 class InsufficientHoldings extends OrderRejection {

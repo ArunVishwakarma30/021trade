@@ -13,7 +13,8 @@ import '../widgets/portfolio_summary_card.dart';
 
 /// Holdings with live value and P&L.
 ///
-/// Needs a [MarketCubit] and a [PortfolioUnitOfWork] above it in the tree.
+/// Needs a [MarketCubit], a [PortfolioUnitOfWork] and an [AppRouteObserver]
+/// above it in the tree.
 class PortfolioPage extends StatelessWidget {
   const PortfolioPage({super.key});
 
@@ -36,31 +37,28 @@ class _PortfolioView extends StatefulWidget {
   State<_PortfolioView> createState() => _PortfolioViewState();
 }
 
-class _PortfolioViewState extends State<_PortfolioView> {
-  late final GoRouter _router = GoRouter.of(context);
-  bool _isTop = true;
+class _PortfolioViewState extends State<_PortfolioView> with RouteAware {
+  AppRouteObserver? _routeObserver;
 
   @override
-  void initState() {
-    super.initState();
-    _router.routerDelegate.addListener(_onRouteChanged);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (_routeObserver == null && route != null) {
+      _routeObserver = context.read<AppRouteObserver>()..subscribe(this, route);
+    }
   }
 
   @override
   void dispose() {
-    _router.routerDelegate.removeListener(_onRouteChanged);
+    _routeObserver?.unsubscribe(this);
     super.dispose();
   }
 
-  /// Reloads holdings whenever this page becomes the top route again, e.g.
-  /// after an order (the ticket is replaced by the confirmation, so awaiting
-  /// the push would never complete).
-  void _onRouteChanged() {
-    // `state` is the top-most route, including imperatively pushed ones.
-    final isTop = _router.state.matchedLocation == AppRoutes.portfolio;
-    if (isTop && !_isTop) context.read<PortfolioCubit>().load();
-    _isTop = isTop;
-  }
+  /// A page above this one was popped (e.g. "Done" on the order
+  /// confirmation): holdings may have changed, so reload them.
+  @override
+  void didPopNext() => context.read<PortfolioCubit>().load();
 
   void _openTrade(String symbol) => context.push(AppRoutes.trade(symbol));
 

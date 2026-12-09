@@ -154,31 +154,42 @@ void main() {
   });
 
   testWidgets(
-    'insufficient balance shows an inline error and changes nothing',
+    'order value above balance: inline error as you type, submit blocked',
     (tester) async {
       final portfolio = InMemoryPortfolio(balance: 100000); // ₹1,000
       final service = await _openTicket(tester, portfolio);
 
+      // One TCS share (~₹4,100) already exceeds ₹1,000: no tap needed.
       await tester.enterText(_qty, '1');
       await tester.pump();
+      expect(find.textContaining('Insufficient balance'), findsOneWidget);
+      expect(find.textContaining('available ₹1,000.00'), findsOneWidget);
+      expect(_submitButton(tester).onPressed, isNull);
+
+      // Tapping the disabled button does nothing.
       await tester.tap(find.text('Buy TCS'));
       await _frames(tester, 5);
-
-      expect(find.text('Insufficient balance'), findsOneWidget);
       expect(find.byType(TradeTicketPage), findsOneWidget);
       expect(portfolio.balance, 100000);
       expect(await portfolio.getHolding('TCS'), isNull);
+      expect(await portfolio.getOrders(), isEmpty);
 
-      // Error clears when the quantity changes.
-      await tester.enterText(_qty, '2');
+      // The check follows live LTP: still blocked after prices move.
+      await _frames(tester, 60);
+      expect(_submitButton(tester).onPressed, isNull);
+
+      // Clearing the quantity clears the error.
+      await tester.enterText(_qty, '');
       await tester.pump();
-      expect(find.text('Insufficient balance'), findsNothing);
+      expect(find.textContaining('Insufficient balance'), findsNothing);
 
       await _finish(tester, service);
     },
   );
 
-  testWidgets('selling more than held shows an inline error', (tester) async {
+  testWidgets('selling more than held is blocked inline; selling all works', (
+    tester,
+  ) async {
     final portfolio = InMemoryPortfolio(
       holdings: const [Holding(symbol: 'TCS', quantity: 3, avgCost: 400000)],
     );
@@ -187,14 +198,21 @@ void main() {
     await tester.tap(find.text('Sell'));
     await tester.enterText(_qty, '5');
     await tester.pump();
-    await tester.tap(find.text('Sell TCS'));
-    await _frames(tester, 5);
     expect(find.text('You only hold 3 shares'), findsOneWidget);
+    expect(_submitButton(tester).onPressed, isNull);
     expect((await portfolio.getHolding('TCS'))!.quantity, 3);
 
-    // Selling all of it works and removes the holding.
+    // Switching to Buy removes the holdings error.
+    await tester.tap(find.text('Buy'));
+    await tester.pump();
+    expect(find.text('You only hold 3 shares'), findsNothing);
+    await tester.tap(find.text('Sell'));
+    await tester.pump();
+
+    // Selling all of it works, removes the holding and records the order.
     await tester.enterText(_qty, '3');
     await tester.pump();
+    expect(_submitButton(tester).onPressed, isNotNull);
     final price = service.stockFor('TCS')!.price;
     await tester.tap(find.text('Sell TCS'));
     await _frames(tester);
@@ -202,7 +220,23 @@ void main() {
     expect(portfolio.balance, 10000000 + 3 * price);
     expect(find.text('Sell order executed'), findsOneWidget);
     expect(find.text('None'), findsOneWidget); // holding after
+    final orders = await portfolio.getOrders();
+    expect(orders.single.quantity, 3);
+    expect(orders.single.price, price);
 
+    await _finish(tester, service);
+  });
+
+  testWidgets('sell with no holding is blocked inline', (tester) async {
+    final service = await _openTicket(tester, InMemoryPortfolio());
+    await tester.tap(find.text('Sell'));
+    await tester.enterText(_qty, '1');
+    await tester.pump();
+    expect(
+      find.text("You don't hold any shares of this stock"),
+      findsOneWidget,
+    );
+    expect(_submitButton(tester).onPressed, isNull);
     await _finish(tester, service);
   });
 

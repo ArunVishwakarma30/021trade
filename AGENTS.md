@@ -9,11 +9,12 @@ Read this file before starting work. **After every feature implementation or cha
 ## Structure
 ```
 lib/
-  main.dart                         # initDependencies(); MyApp(marketDataService, watchlistRepository, portfolio) = RepositoryProvider<PortfolioUnitOfWork> + MultiBlocProvider(MarketCubit eager, WatchlistsCubit..load()) + MaterialApp.router
+  main.dart                         # initDependencies(); MyApp(marketDataService, watchlistRepository, portfolio) = MultiRepositoryProvider(AppRouteObserver, PortfolioUnitOfWork); router observers: [AppRouteObserver, NavigationLogger] + MultiBlocProvider(MarketCubit eager, WatchlistsCubit..load()) + MaterialApp.router
   core/
-    database/database_helper.dart   # Singleton; app_database.db v3; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
+    database/database_helper.dart   # Singleton; app_database.db v4; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
     di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository, PortfolioUnitOfWork
-    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket, '/order-confirmation' (extra: OrderReceipt), '/portfolio'
+    router/app_router.dart          # createAppRouter(observers:) (go_router); typedef AppRouteObserver = RouteObserver<ModalRoute<void>>; AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket, '/order-confirmation' (extra: OrderReceipt), '/portfolio'
+    router/navigation_logger.dart   # NavigationLogger (NavigatorObserver): logs PUSH/POP/REPLACE/REMOVE/GESTURE with previous -> new page (name/path pattern + params)
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
   features/
@@ -28,14 +29,15 @@ lib/
     portfolio/
       domain/entities/portfolio_position.dart      # PortfolioPosition(holding, ltp): invested/currentValue/pnl/pnlPercent; PortfolioSummary.of(positions)
       presentation/cubit/portfolio_cubit.dart (+ portfolio_state.dart)  # holdings via PortfolioUnitOfWork.holdings + live prices from MarketCubit; PortfolioSort {pnl, value, symbol}
-      presentation/pages/portfolio_page.dart       # summary card + rows; sort menu; row tap -> /trade/:symbol; reloads when it becomes the top route again
+      presentation/pages/portfolio_page.dart       # summary card + rows; sort menu; row tap -> /trade/:symbol; RouteAware: reloads in didPopNext
       presentation/widgets/{holding_row,portfolio_summary_card,pnl_text}.dart  # BlocSelector-scoped so a tick rebuilds only what changed
     trade/
       domain/entities/order_side.dart              # enum OrderSide { buy, sell } with label
       domain/entities/holding.dart                 # Holding(symbol, quantity, avgCost paise/share)
       domain/entities/order.dart                   # OrderRequest, OrderReceipt, sealed OrderRejection (InsufficientFunds/InsufficientHoldings/InvalidOrder)
-      domain/repositories/{wallet,holdings}_repository.dart, portfolio_unit_of_work.dart  # run(body) = one atomic transaction
-      domain/usecases/place_order.dart             # PlaceOrder: ALL buy/sell rules live here
+      domain/entities/order_record.dart            # stored order-history row
+      domain/repositories/{wallet,holdings,order_history}_repository.dart, portfolio_unit_of_work.dart  # run((PortfolioTransaction tx) => ...) = one atomic transaction (tx.wallet/holdings/orders)
+      domain/usecases/place_order.dart             # PlaceOrder: ALL buy/sell rules; static validate() shared with the ticket's live check
       data/repositories/portfolio_repositories_impl.dart  # Wallet/Holdings impls over a DatabaseExecutor + PortfolioUnitOfWorkImpl(.withDatabase for tests)
       presentation/cubit/trade_cubit.dart (+ trade_state.dart)  # per-ticket: load balance/held qty, submit -> receipt or inline error
       presentation/pages/trade_ticket_page.dart    # form (fields unchanged since the UI phase); creates its own TradeCubit; on receipt -> pushReplacement(confirmation)
@@ -60,6 +62,7 @@ test/
   features/portfolio/portfolio_cubit_test.dart  # maths, sorting, throttled resort, ignores unheld ticks (fakeAsync)
   features/portfolio/portfolio_page_test.dart   # empty state, live summary, sort menu, sell from portfolio -> refreshed on return
   helpers/in_memory_portfolio.dart            # fake PortfolioUnitOfWork for widget tests (rolls back on throw)
+  core/navigation_logger_test.dart  # push/pushNamed/replace/remove/pop/dialog + go_router names & params
   helpers/test_database.dart        # openTestDatabase(): in-memory sqflite_common_ffi DB with the app schema
   helpers/in_memory_watchlist_repository.dart  # fake repo for widget tests
   widget_test.dart                  # end-to-end app flow (create list, add stock, live price, drag reorder, swipe remove)
@@ -75,12 +78,13 @@ test/
 - Registered in get_it. UI reads prices through `MarketCubit`, which `main.dart` creates eagerly (`lazy: false`) so the feed starts at launch.
 - `MyApp` takes the service as a constructor arg so tests can inject `MarketDataService.test()`. Stop it at the end of the test body.
 
-## Database Schema (v3)
+## Database Schema (v4)
 - `watchlists(id INTEGER PK, name TEXT NOT NULL)`
 - `watchlist_stocks(id INTEGER PK, watchlist_id INTEGER NOT NULL FK->watchlists ON DELETE CASCADE, symbol TEXT NOT NULL, position INTEGER NOT NULL, UNIQUE(watchlist_id, symbol))` plus an index on (watchlist_id, position)
 - Positions are 0-based and contiguous. addStock shifts later rows down, removeStock closes the gap, reorderStocks rewrites all of them.
 - `wallet(id INTEGER PK, balance INTEGER NOT NULL CHECK >= 0)`: a single row `id = DatabaseHelper.walletId` (1), seeded with `initialWalletBalance` (₹1,00,000 = 10000000 paise)
 - `holdings(symbol TEXT PK, quantity INTEGER NOT NULL CHECK > 0, avg_cost INTEGER NOT NULL CHECK >= 0)`: a row exists only while quantity > 0
+- `orders(id PK, side TEXT CHECK in (buy,sell), symbol, quantity >0, price >0, value, balance_after >=0, executed_at INTEGER utc-ms)`: append-only order history, written in the same transaction as wallet + holdings
 - Migrations: bump `DatabaseHelper.databaseVersion` and add a guarded step in `onUpgrade` (`if (oldVersion < N && newVersion >= N)`). Make `onCreate` produce the same final schema.
 
 ## Watchlist Persistence Model
@@ -99,15 +103,33 @@ test/
 - Buy: reject with `InsufficientFunds` if balance < value. Otherwise balance -= value and the holding is upserted with `newAvg = roundHalfUp((heldQty*avg + value) / newQty)`.
 - Sell: reject with `InsufficientHoldings` if held < qty. Otherwise balance += value, qty is reduced (avg cost unchanged), and the row is deleted at 0.
 - All reads and writes for an order run in one `PortfolioUnitOfWork.run` transaction. Any throw rolls everything back, and concurrent orders can't overspend.
-- Rejection `message` is shown inline as the quantity field's errorText. It clears when the quantity or side changes.
+- The ticket runs `PlaceOrder.validate` live (on every keystroke, side change and LTP tick) and disables Submit while it fails. The message shows as the quantity field's errorText (e.g. "Insufficient balance: order value ₹4,100.00, available ₹1,000.00", "You only hold 3 shares"). The transaction re-validates with the stored values, so a race still can't overspend.
+- Every executed order is recorded in `orders` inside the same transaction. There's no order-history UI yet (not required); read with `PortfolioUnitOfWork.orders.getOrders()` (newest first).
 
 ## Portfolio Notes
 - P&L = qty*LTP - qty*avgCost, all in paise. A % is a double for display only. With no quote, value = invested.
 - Default sort is P&L (desc). Value is also desc, Symbol is asc, and ties break by symbol.
 - With P&L or Value sorting, rows are re-sorted at most once per `resortInterval` (1s), so they don't jump on every tick. Values update every tick.
 - The list rebuilds only when `order` changes (compare with `listEquals`: lists are re-wrapped on every copyWith, so `!=` is always true). Rows and the summary use BlocSelector.
-- Refresh after trading: `context.push` futures never complete once the ticket is `pushReplacement`d by the confirmation. So the page listens to `routerDelegate` and reloads when `GoRouter.state.matchedLocation` is `/portfolio` again. Note that `currentConfiguration.uri` does NOT reflect imperative pushes.
-- **There is no in-app entry point to `/portfolio` yet.** The task said not to alter the watchlists page, which is home. Tests navigate via `GoRouter.push`.
+- Refresh after trading: `PortfolioPage` is `RouteAware` on the app's `AppRouteObserver` (created in `MyApp`, passed to `createAppRouter(observers:)`, provided via RepositoryProvider) and reloads in `didPopNext`. Awaiting `context.push` doesn't work because the ticket gets `pushReplacement`d by the confirmation and that future never completes.
+- Entry point: the 'Holdings' wallet icon on the WatchlistsPage AppBar.
+
+## Testing & Performance
+- `flutter test` runs unit and widget tests (62). `test/performance/rebuild_scope_test.dart` asserts that at 50 ticks/sec each tick rebuilds only its own row on Market Overview, Watchlist detail and Portfolio, and that list containers don't rebuild (Portfolio: at most ~1 resort/s). It hooks `debugOnRebuildDirtyWidget` and counts only rebuild roots (the row widget, or the BlocSelector inside it), because the hook also fires for every descendant updated.
+- Profile frame timings: `flutter drive --profile -d macos --driver=test_driver/perf_driver.dart --target=integration_test/perf_test.dart` (results in build/integration_response_data.json). It covers Market Overview, Watchlist (10) and Portfolio (10) at 50 and 200 tps. macOS needs `com.apple.security.network.client` in DebugProfile.entitlements (added) for watchPerformance. **Not yet completed:** the user stopped the run, so no frame-timing numbers are recorded yet.
+- Test gotchas: in `testWidgets`, don't `await` a StreamSubscription.cancel() (it leaves the fake-async zone and the next pump hangs). Stop the feed before assertions that may fail. A failing test with the periodic feed running hangs the binding.
+
+## Navigation Logging
+- Every navigation event is logged via `appLogger` (debug builds only), e.g. `PUSH     watchlists/:id {id: 1}  →  trade/:symbol {symbol: TCS}`.
+- Page label = `RouteSettings.name` (go_router: route `name`, else path pattern) + arguments (go_router: path + query params). Unnamed routes (dialogs, menus) show their type, e.g. `DialogRoute<String>`.
+- go_router's `context.pushReplacement` logs as PUSH (new) + REMOVE (old), not REPLACE. `didRemove`'s second route is the one *below* the removed route (may be none).
+
+## Assignment Requirements Coverage
+The full assignment spec is in the conversation history. Every listed requirement is implemented; scenarios map to tests:
+- Watchlist: restore after restart (watchlists_cubit_test), reorder keeps price binding + two lists identical (requirement_scenarios_test), remove persists (cubit tests), empty state + tap opens ticket (widget_test, trade_ticket_page_test).
+- Live prices: only affected rows rebuild at 50 tps (performance/rebuild_scope_test), up/down flash colours (market_overview_page_test), current prices on return (requirement_scenarios_test).
+- Ticket: live LTP/value, blocked over-balance buy and over-held sell, digits-only qty with >0, exact paise maths, order recorded (trade_ticket_page_test, place_order_test, trade_cubit_test).
+- Holdings: buy creates/updates, sell-to-zero removes (place_order_test, portfolio_page_test), P&L sort resorts as prices move (portfolio_cubit_test), summary == sum of rows (requirement_scenarios_test), 10 holdings rebuild scope (rebuild_scope_test).
 
 ## Conventions
 - Each feature lives in `lib/features/<feature>/` with `data/`, `domain/` and `presentation/` layers.
@@ -118,6 +140,7 @@ test/
 - Store money as integer paise, never as double. Format with `PriceFormatter`.
 - Rows in reorderable lists need a stable `ValueKey` on the top-level item widget.
 - Widget tests: the market feed is a periodic timer. Inject a test service and `stop()` it before the test ends.
+- Tests import `fake_async` directly (dev dependency).
 - Widget tests on screens with live flashes: don't `pumpAndSettle` while ticks run (it never settles). Pump fixed durations instead.
 - Widget tests can't do real sqflite I/O inside fakeAsync. Use `InMemoryWatchlistRepository` there, and the ffi test DB for unit tests.
 - Repositories: abstract class in `domain/repositories`, implementation in `data/repositories`, registered in get_it.
@@ -130,14 +153,14 @@ test/
 | Watchlists UI | Done | Row tap opens the trade ticket |
 | Watchlists persistence (SQLite) | Done | Repository + cubit wiring; DB v2 |
 | Trade ticket UI | Done | |
-| Order execution + wallet/holdings persistence | Done | Market orders at LTP; no order history table |
-| Portfolio (holdings) view | Done | Route only, no entry button yet (see Portfolio Notes) |
+| Order execution + wallet/holdings/order-history persistence | Done | Market orders at LTP; live inline validation; no history UI |
+| Portfolio (holdings) view | Done | Opened from the Holdings icon on the home AppBar |
 | Market overview | Done | Flash on tick, tick-rate control; not profiled on a real device yet |
 
 ## Next Up
-- Add an entry point to `/portfolio` (e.g. an icon on the WatchlistsPage AppBar, or bottom navigation). Waiting on the user's decision.
 - The ticket doesn't show the held quantity (TradeState.heldQuantity is loaded but not displayed).
-- No order history or audit table. No add-funds flow.
+- No order-history screen (data is recorded). No add-funds flow.
+- Profile frame-timing run (integration_test/perf_test.dart) not completed yet.
 - Market overview rows don't open the ticket yet; only watchlist rows do.
 - No user-facing error when a DB write fails: the cubit only logs and reloads.
 - flutter_screenutil is not wired yet (no `ScreenUtilInit`).
@@ -151,3 +174,7 @@ test/
 - 2026-12-09: Trade ticket UI (`/trade/:symbol`): side selector, quantity validation, live LTP and order value, placeholder wallet, submit logs only. Watchlist row tap now opens it.
 - 2026-12-09: Order execution: DB v3 (wallet + holdings), Wallet/Holdings repositories + PortfolioUnitOfWork, PlaceOrder use case, TradeCubit, inline errors on the ticket, OrderConfirmationPage. onUpgrade now respects newVersion.
 - 2026-12-10: Portfolio view (`/portfolio`): live positions, summary, P&L/value/symbol sort with throttled resort, tap -> trade, reload on return. No entry button yet.
+- 2026-12-10: Tests & polish: unit tests for PriceFormatter, MarketDataService (idempotent start, dispose, floor, shared state), MarketCubit, TradeCubit; rebuild-scope perf test; profile integration perf test (+ macOS network.client entitlement for debug/profile). Fixes: DatabaseHelper concurrent-open race (cache the Future), "-0.00%" display. fake_async/integration_test/flutter_driver dev deps.
+- 2026-12-10: Route observer: AppRouteObserver registered on GoRouter; PortfolioPage uses RouteAware.didPopNext instead of a routerDelegate listener.
+- 2026-12-10: NavigationLogger observer registered on the router: logs push/pop/replace/remove/back-gesture with previous and new page.
+- 2026-12-10: Requirements pass: order history (DB v4 `orders`, recorded atomically), PortfolioTransaction for run(), PlaceOrder.validate shared with the ticket's live inline validation (Submit disabled), Holdings entry icon on home, requirement_scenarios_test.

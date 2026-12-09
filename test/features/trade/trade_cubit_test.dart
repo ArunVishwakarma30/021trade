@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:test_app/features/trade/domain/entities/holding.dart';
 import 'package:test_app/features/trade/domain/entities/order.dart';
 import 'package:test_app/features/trade/domain/entities/order_side.dart';
-import 'package:test_app/features/trade/domain/repositories/holdings_repository.dart';
-import 'package:test_app/features/trade/domain/repositories/wallet_repository.dart';
+import 'package:test_app/features/trade/domain/repositories/portfolio_unit_of_work.dart';
 import 'package:test_app/features/trade/presentation/cubit/trade_cubit.dart';
 
 import '../../helpers/in_memory_portfolio.dart';
@@ -63,7 +62,10 @@ void main() {
     );
     await cubit.load();
     await cubit.submit(_buy(1, 1000));
-    expect(cubit.state.error, 'Insufficient balance');
+    expect(
+      cubit.state.error,
+      'Insufficient balance: order value ₹10.00, available ₹1.00',
+    );
     expect(cubit.state.receipt, isNull);
     expect(cubit.state.isSubmitting, isFalse);
     cubit.clearError();
@@ -80,6 +82,7 @@ void main() {
       await cubit.submit(_buy(1, 100));
       expect(cubit.state.error, 'Could not place the order. Please try again.');
       expect(portfolio.balance, 10000000);
+      expect(await portfolio.getOrders(), isEmpty);
       await cubit.close();
     },
   );
@@ -101,15 +104,15 @@ void main() {
   );
 }
 
-/// Fails after writing the balance, to prove the rollback path.
+/// Fails while saving the holding (after the balance was read), to prove
+/// the rollback path.
 class _ExplodingPortfolio extends InMemoryPortfolio {
   @override
-  Future<T> run<T>(
-    Future<T> Function(WalletRepository, HoldingsRepository) body,
-  ) => super.run((w, h) async {
-    await body(w, _ExplodingHoldings());
-    throw StateError('unreachable');
-  });
+  PortfolioTransaction get transaction => PortfolioTransaction(
+    wallet: this,
+    holdings: _ExplodingHoldings(),
+    orders: this,
+  );
 }
 
 class _ExplodingHoldings extends InMemoryPortfolio {
