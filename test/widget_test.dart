@@ -1,30 +1,89 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:test_app/core/utils/price_formatter.dart';
+import 'package:test_app/features/market_data/data/services/market_data_service.dart';
 import 'package:test_app/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('create watchlist, add stock with live price, remove it', (
+    tester,
+  ) async {
+    final service = MarketDataService.test(
+      random: Random(1),
+      ticksPerSecond: 20,
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(MyApp(marketDataService: service));
+    expect(find.text('Watchlists'), findsOneWidget);
+    expect(find.textContaining('No watchlists yet'), findsOneWidget);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+    // Create.
+    await tester.tap(find.text('New watchlist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Tech');
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tech'), findsOneWidget);
+    expect(find.text('0 stocks'), findsOneWidget);
+
+    // Duplicate name is rejected.
+    await tester.tap(find.text('New watchlist'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'tech');
+    await tester.tap(find.text('Create'));
     await tester.pump();
+    expect(find.textContaining('already exists'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // Open detail and add a stock.
+    await tester.tap(find.text('Tech'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No stocks yet'), findsOneWidget);
+    await tester.tap(find.text('Add stock').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('RELIANCE'));
+    await tester.pumpAndSettle();
+    expect(find.text('RELIANCE'), findsOneWidget);
+    expect(find.textContaining('₹'), findsOneWidget);
+
+    // Price follows the service.
+    await tester.pump(const Duration(seconds: 3));
+    final price = service.stockFor('RELIANCE')!.price;
+    expect(price, isNot(295000)); // feed moved it
+    expect(find.text(PriceFormatter.price(price)), findsOneWidget);
+
+    // Reorder: add a second stock, then move it to the top.
+    await tester.tap(find.text('Add stock').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('TCS'));
+    await tester.pumpAndSettle();
+    // Drag TCS by its handle above RELIANCE.
+    final handle = find.byIcon(Icons.drag_handle);
+    final g = await tester.startGesture(tester.getCenter(handle.last));
+    await tester.pump();
+    await g.moveBy(const Offset(0, -60));
+    await tester.pump();
+    await g.moveBy(const Offset(0, -60));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('TCS')).dy,
+      lessThan(tester.getTopLeft(find.text('RELIANCE')).dy),
+    );
+    await tester.drag(find.text('TCS'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+
+    // Swipe to remove.
+    await tester.drag(find.text('RELIANCE'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Removed RELIANCE'), findsOneWidget);
+    expect(find.textContaining('No stocks yet'), findsOneWidget);
+
+    service.stop();
+    await tester.pump(const Duration(seconds: 5)); // let the snackbar expire
   });
 }
