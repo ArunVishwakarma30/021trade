@@ -31,6 +31,12 @@ class MarketCubit extends Cubit<MarketState> {
 
   List<String> get symbols => _service.symbols;
 
+  double get ticksPerSecond => _service.ticksPerSecond;
+
+  /// Changes the shared feed's tick rate (affects every listener).
+  void setTickRate(double ticksPerSecond) =>
+      _service.ticksPerSecond = ticksPerSecond;
+
   static Map<String, Stock> _snapshot(MarketDataService service) => {
     for (final s in service.stocks) s.symbol: s,
   };

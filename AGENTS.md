@@ -13,7 +13,7 @@ lib/
   core/
     database/database_helper.dart   # Singleton; app_database.db v2; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
     di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository
-    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail
+    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
   features/
@@ -22,7 +22,9 @@ lib/
       domain/entities/price_tick.dart   # PriceTick(symbol, price, change, timestamp) emitted per tick
       data/datasources/initial_stocks.dart  # kInitialStockPrices: 10 NSE symbols -> initial paise
       data/services/market_data_service.dart # MarketDataService singleton (see below)
-      presentation/cubit/market_cubit.dart   # MarketCubit: MarketState(Map<symbol, Stock>) refreshed on every tick; starts the service
+      presentation/cubit/market_cubit.dart   # MarketCubit: MarketState(Map<symbol, Stock>) refreshed on every tick; starts the service; ticksPerSecond / setTickRate()
+      presentation/pages/market_overview_page.dart  # all 10 stocks; AppBar tick-rate menu (1..200/s); opened from the WatchlistsPage AppBar chart icon
+      presentation/widgets/market_overview_row.dart # stateful row: own-symbol distinct subscription + green/red flash AnimationController
     watchlist/
       domain/entities/watchlist.dart         # Watchlist(int id, name, symbols): unique symbols, ordered; id = DB row id
       domain/repositories/watchlist_repository.dart   # abstract WatchlistRepository
@@ -36,6 +38,7 @@ test/
   features/market_data/market_data_service_test.dart
   features/watchlist/watchlists_cubit_test.dart           # against in-memory SQLite, incl. simulated restart
   features/watchlist/watchlist_repository_impl_test.dart  # SQL behaviour, FK, v1->v2 upgrade
+  features/market_data/market_overview_page_test.dart  # rows, flash colour/fade, tick-rate menu at 50/s
   helpers/test_database.dart        # openTestDatabase(): in-memory sqflite_common_ffi DB with the app schema
   helpers/in_memory_watchlist_repository.dart  # fake repo for widget tests
   widget_test.dart                  # end-to-end app flow (create list, add stock, live price, drag reorder, swipe remove)
@@ -61,6 +64,13 @@ test/
 - `WatchlistsCubit` starts with `isLoading: true`. `load()` is called on creation in `main.dart`, and WatchlistsPage shows a spinner until it finishes.
 - Edits are optimistic: state is emitted first, then the write runs through a serial queue in call order. If a write fails, the error is logged and the cubit reloads from the DB. `create()` waits for the DB to get the id.
 
+## Market Overview Performance Notes
+- Each row subscribes to `MarketCubit.stream.map(s[symbol]).distinct()`, so a tick rebuilds only that row.
+- The flash is an `AnimatedBuilder` that recolours a `ColoredBox` inside a `RepaintBoundary`. The row's text isn't rebuilt during the fade.
+- Rows have a fixed height (64). The flash restarts from full on each new tick for that symbol.
+- Change/% are measured from the open, the same as in watchlists. Flash direction comes from the last tick.
+- The tick rate is global: changing it affects every screen. Default is 5/s.
+
 ## Conventions
 - Each feature lives in `lib/features/<feature>/` with `data/`, `domain/` and `presentation/` layers.
 - Register dependencies in `lib/core/di/injection_container.dart`.
@@ -70,6 +80,7 @@ test/
 - Store money as integer paise, never as double. Format with `PriceFormatter`.
 - Rows in reorderable lists need a stable `ValueKey` on the top-level item widget.
 - Widget tests: the market feed is a periodic timer. Inject a test service and `stop()` it before the test ends.
+- Widget tests on screens with live flashes: don't `pumpAndSettle` while ticks run (it never settles). Pump fixed durations instead.
 - Widget tests can't do real sqflite I/O inside fakeAsync. Use `InMemoryWatchlistRepository` there, and the ffi test DB for unit tests.
 - Repositories: abstract class in `domain/repositories`, implementation in `data/repositories`, registered in get_it.
 
@@ -80,6 +91,7 @@ test/
 | Market data engine | Done | Service + models + MarketCubit; prices not persisted |
 | Watchlists UI | Done | Row tap only logs the symbol |
 | Watchlists persistence (SQLite) | Done | Repository + cubit wiring; DB v2 |
+| Market overview | Done | Flash on tick, tick-rate control; not profiled on a real device yet |
 
 ## Next Up
 - Trade page: `WatchlistDetailPage._openTrade(symbol)` currently only logs. Add a route in `app_router.dart` and navigate from there.
@@ -91,3 +103,4 @@ test/
 - 2026-12-09: Market data engine: Stock/PriceTick entities, 10 hardcoded stocks, MarketDataService singleton with a broadcast tick stream and configurable rate, unit tests.
 - 2026-12-09: Watchlists UI: multiple in-memory watchlists (create/rename/delete), detail page with live prices, picker to add stocks, drag reorder, swipe remove with undo. Added go_router, MarketCubit, PriceFormatter and appLogger. Replaced the demo counter app and its test.
 - 2026-12-09: Watchlist persistence: DB v2 schema (with v1 upgrade), WatchlistRepository + sqflite impl, cubit loads on start and persists every edit; watchlist ids are now int; dev dep sqflite_common_ffi for tests.
+- 2026-12-09: Market overview page (`/market`): live rows with up/down flash, tick-rate menu; MarketCubit gained ticksPerSecond/setTickRate; chart icon on WatchlistsPage AppBar.

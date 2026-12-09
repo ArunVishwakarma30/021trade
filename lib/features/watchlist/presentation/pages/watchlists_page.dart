@@ -61,7 +61,16 @@ class WatchlistsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Watchlists')),
+      appBar: AppBar(
+        title: const Text('Watchlists'),
+        actions: [
+          IconButton(
+            tooltip: 'Market overview',
+            icon: const Icon(Icons.show_chart),
+            onPressed: () => context.push(AppRoutes.marketOverview),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _create(context),
         icon: const Icon(Icons.add),
