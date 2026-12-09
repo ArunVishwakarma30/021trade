@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/price_formatter.dart';
 
 /// "+₹1,234.50 (+2.31%)" coloured green/red.
@@ -15,11 +16,8 @@ class PnlText extends StatelessWidget {
   final double percent;
   final TextStyle? style;
 
-  static Color colorFor(BuildContext context, int pnl) => pnl > 0
-      ? Colors.green.shade700
-      : pnl < 0
-      ? Colors.red.shade700
-      : Theme.of(context).colorScheme.onSurfaceVariant;
+  static Color colorFor(BuildContext context, int pnl) =>
+      MarketColors.of(context).forChange(pnl);
 
   @override
   Widget build(BuildContext context) {

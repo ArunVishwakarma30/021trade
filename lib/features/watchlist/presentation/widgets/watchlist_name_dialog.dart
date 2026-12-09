@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_colors.dart';
+
 /// Asks for a watchlist name. Returns the trimmed name, or null if cancelled.
 Future<String?> showWatchlistNameDialog(
   BuildContext context, {
@@ -62,13 +64,22 @@ class _WatchlistNameDialogState extends State<_WatchlistNameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      icon: const Icon(
+        Icons.bookmarks_rounded,
+        color: AppColors.teal,
+        size: 32,
+      ),
       title: Text(widget.title),
       content: TextField(
         controller: _controller,
         autofocus: true,
         maxLength: 30,
         textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(labelText: 'Name', errorText: _error),
+        decoration: InputDecoration(
+          labelText: 'Name',
+          errorText: _error,
+          prefixIcon: const Icon(Icons.edit_outlined),
+        ),
         onChanged: (_) {
           if (_error != null) setState(() => _error = null);
         },
@@ -79,7 +90,11 @@ class _WatchlistNameDialogState extends State<_WatchlistNameDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(88, 44)),
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
       ],
     );
   }

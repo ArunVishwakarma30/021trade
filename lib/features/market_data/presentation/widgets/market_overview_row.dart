@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/price_formatter.dart';
+import '../../../../core/widgets/change_badge.dart';
+import '../../../../core/widgets/stock_avatar.dart';
 import '../../domain/entities/stock.dart';
 import '../cubit/market_cubit.dart';
 
@@ -50,9 +53,9 @@ class _MarketOverviewRowState extends State<MarketOverviewRow>
     final previous = _stock;
     setState(() => _stock = stock);
     if (previous != null && stock.price != previous.price) {
-      _flashColor = stock.price > previous.price
-          ? Colors.green.withValues(alpha: 0.28)
-          : Colors.red.withValues(alpha: 0.28);
+      _flashColor = MarketColors.of(
+        context,
+      ).flash(up: stock.price > previous.price);
       _flash.forward(from: 0);
     }
   }
@@ -70,22 +73,32 @@ class _MarketOverviewRowState extends State<MarketOverviewRow>
     final theme = Theme.of(context);
     const tabular = [FontFeature.tabularFigures()];
     final change = stock?.dayChange ?? 0;
-    final changeColor = change > 0
-        ? Colors.green.shade700
-        : change < 0
-        ? Colors.red.shade700
-        : theme.colorScheme.onSurfaceVariant;
 
     final content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
         children: [
+          StockAvatar(symbol: widget.symbol, size: 38),
+          const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              widget.symbol,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.symbol,
+                  style: theme.textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'NSE',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+              ],
             ),
           ),
           if (stock == null)
@@ -101,13 +114,12 @@ class _MarketOverviewRowState extends State<MarketOverviewRow>
                     fontFeatures: tabular,
                   ),
                 ),
-                Text(
-                  '${PriceFormatter.change(change)} '
-                  '(${PriceFormatter.percent(stock.dayChangePercent)})',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: changeColor,
-                    fontFeatures: tabular,
-                  ),
+                const SizedBox(height: 4),
+                ChangeBadge(
+                  direction: change,
+                  text:
+                      '${PriceFormatter.change(change)} '
+                      '(${PriceFormatter.percent(stock.dayChangePercent)})',
                 ),
               ],
             ),

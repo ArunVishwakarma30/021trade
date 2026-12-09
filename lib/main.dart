@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'core/di/injection_container.dart';
 import 'core/router/app_router.dart';
 import 'core/router/navigation_logger.dart';
+import 'core/theme/app_theme.dart';
 import 'features/market_data/data/services/market_data_service.dart';
 import 'features/market_data/presentation/cubit/market_cubit.dart';
 import 'features/trade/domain/repositories/portfolio_unit_of_work.dart';
@@ -69,10 +70,11 @@ class _MyAppState extends State<MyApp> {
           ),
         ],
         child: MaterialApp.router(
-          title: 'Watchlists',
-          theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-          ),
+          title: '021 Trade',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.dark(),
+          darkTheme: AppTheme.dark(),
+          themeMode: ThemeMode.dark,
           routerConfig: _router,
         ),
       ),

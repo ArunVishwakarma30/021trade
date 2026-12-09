@@ -17,6 +17,11 @@ lib/
     router/navigation_logger.dart   # NavigationLogger (NavigatorObserver): logs PUSH/POP/REPLACE/REMOVE/GESTURE with previous -> new page (name/path pattern + params)
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
+    theme/app_colors.dart           # AppColors palette (midnight navy + teal + indigo; gain emerald / loss rose) + MarketColors ThemeExtension (forChange, flash)
+    theme/app_theme.dart            # AppTheme.dark(): the only theme (dark), Inter font, tabular figures, component themes
+    theme/app_page_transitions.dart # FadeSlidePageTransitionsBuilder (Android/desktop); Cupertino on iOS/macOS
+    widgets/{stock_avatar,change_badge,empty_state,fade_in}.dart  # shared visual pieces
+assets/fonts/inter/                 # Inter Regular/Medium/SemiBold/Bold (OFL, bundled: no runtime font fetch)
   features/
     market_data/
       domain/entities/stock.dart        # Stock(symbol, price, openPrice, change) — all int paise; dayChange/dayChangePercent getters
@@ -131,6 +136,14 @@ The full assignment spec is in the conversation history. Every listed requiremen
 - Ticket: live LTP/value, blocked over-balance buy and over-held sell, digits-only qty with >0, exact paise maths, order recorded (trade_ticket_page_test, place_order_test, trade_cubit_test).
 - Holdings: buy creates/updates, sell-to-zero removes (place_order_test, portfolio_page_test), P&L sort resorts as prices move (portfolio_cubit_test), summary == sum of rows (requirement_scenarios_test), 10 holdings rebuild scope (rebuild_scope_test).
 
+## UI / Theme
+- Dark mode only (`themeMode: ThemeMode.dark`). Three shades: midnight navy surfaces, teal primary, indigo secondary. Gain/loss colours come from `MarketColors.of(context)`; never hard-code `Colors.green/red`.
+- Font: bundled Inter, tabular figures on by default in the text theme, so ticking prices don't change width.
+- Animations are one-shot or tick-driven only (FadeIn entrance, confirmation check pop, page transitions, row flash). Nothing loops, so `pumpAndSettle` still works where it did before.
+- `StockAvatar` draws its letter as `RichText` inside `ExcludeSemantics`: it's decorative, and a plain `Text('W')` would collide with `find.text(...)` for short names in tests.
+- The market row's flash `ColoredBox` must stay the first `ColoredBox` in the row (market_overview_page_test reads it). Ticket screen shows LTP, order value and wallet balance once each (tests expect `findsOneWidget`).
+- Visual changes must not touch cubits, use cases, repositories, routes or any text/tooltip/key that tests look up.
+
 ## Conventions
 - Each feature lives in `lib/features/<feature>/` with `data/`, `domain/` and `presentation/` layers.
 - Register dependencies in `lib/core/di/injection_container.dart`.
@@ -156,6 +169,7 @@ The full assignment spec is in the conversation history. Every listed requiremen
 | Order execution + wallet/holdings/order-history persistence | Done | Market orders at LTP; live inline validation; no history UI |
 | Portfolio (holdings) view | Done | Opened from the Holdings icon on the home AppBar |
 | Market overview | Done | Flash on tick, tick-rate control; not profiled on a real device yet |
+| UI polish (dark theme, Inter, transitions) | Done | Visual only; no logic or flow changes |
 
 ## Next Up
 - The ticket doesn't show the held quantity (TradeState.heldQuantity is loaded but not displayed).
@@ -164,6 +178,7 @@ The full assignment spec is in the conversation history. Every listed requiremen
 - Market overview rows don't open the ticket yet; only watchlist rows do.
 - No user-facing error when a DB write fails: the cubit only logs and reloads.
 - flutter_screenutil is not wired yet (no `ScreenUtilInit`).
+- No custom launcher icon / splash yet (platform default icons).
 
 ## Changelog
 - 2026-12-09: Initial setup: added dependencies, Clean Architecture folders, DatabaseHelper singleton, get_it DI.
@@ -178,3 +193,4 @@ The full assignment spec is in the conversation history. Every listed requiremen
 - 2026-12-10: Route observer: AppRouteObserver registered on GoRouter; PortfolioPage uses RouteAware.didPopNext instead of a routerDelegate listener.
 - 2026-12-10: NavigationLogger observer registered on the router: logs push/pop/replace/remove/back-gesture with previous and new page.
 - 2026-12-10: Requirements pass: order history (DB v4 `orders`, recorded atomically), PortfolioTransaction for run(), PlaceOrder.validate shared with the ticket's live inline validation (Submit disabled), Holdings entry icon on home, requirement_scenarios_test.
+- 2026-12-10: UI polish: dark theme (navy/teal/indigo), bundled Inter font, card layouts with stock avatars and gain/loss badges, empty-state illustrations, fade/slide page transitions, one-shot entrance animations, styled dialogs/ticket/confirmation/portfolio summary. MaterialApp title is now '021 Trade'. No logic, routing or test changes.
