@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/app_router.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/empty_state.dart';
 import '../../../market_data/presentation/cubit/market_cubit.dart';
 import '../../domain/entities/watchlist.dart';
 import '../cubit/watchlists_cubit.dart';
@@ -65,64 +67,145 @@ class WatchlistDetailPage extends StatelessWidget {
         if (watchlist == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('Watchlist not found')),
+            body: const EmptyState(
+              icon: Icons.search_off_rounded,
+              message: 'Watchlist not found',
+            ),
           );
         }
+        final count = watchlist.symbols.length;
         return Scaffold(
-          appBar: AppBar(title: Text(watchlist.name)),
+          appBar: AppBar(
+            title: Text(watchlist.name),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(28),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  child: Text(
+                    '$count ${count == 1 ? 'stock' : 'stocks'} · '
+                    'drag to reorder, swipe to remove',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
+                  ),
+                ),
+              ),
+            ),
+          ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _addStock(context, watchlist),
-            icon: const Icon(Icons.add),
+            icon: const Icon(Icons.add_rounded),
             label: const Text('Add stock'),
           ),
-          body: watchlist.symbols.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'No stocks yet.\nTap "Add stock" to add one.',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                )
-              : ReorderableListView.builder(
-                  buildDefaultDragHandles: false,
-                  padding: const EdgeInsets.only(bottom: 88),
-                  itemCount: watchlist.symbols.length,
-                  onReorder: (oldIndex, newIndex) {
-                    // Flutter's newIndex counts the item still in its old slot.
-                    if (newIndex > oldIndex) newIndex -= 1;
-                    context.read<WatchlistsCubit>().moveSymbol(
-                      watchlistId,
-                      oldIndex,
-                      newIndex,
-                    );
-                  },
-                  itemBuilder: (context, index) {
-                    final symbol = watchlist.symbols[index];
-                    return Dismissible(
-                      key: ValueKey(symbol),
-                      direction: DismissDirection.endToStart,
-                      background: Container(
-                        color: Theme.of(context).colorScheme.errorContainer,
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Icon(
-                          Icons.delete_outline,
-                          color: Theme.of(context).colorScheme.onErrorContainer,
+          body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: watchlist.symbols.isEmpty
+                ? const EmptyState(
+                    key: ValueKey('empty'),
+                    icon: Icons.playlist_add_rounded,
+                    message: 'No stocks yet.\nTap "Add stock" to add one.',
+                  )
+                : ReorderableListView.builder(
+                    key: const ValueKey('list'),
+                    buildDefaultDragHandles: false,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 104),
+                    itemCount: watchlist.symbols.length,
+                    proxyDecorator: _liftWhileDragging,
+                    onReorder: (oldIndex, newIndex) {
+                      // Flutter's newIndex counts the item still in its old slot.
+                      if (newIndex > oldIndex) newIndex -= 1;
+                      context.read<WatchlistsCubit>().moveSymbol(
+                        watchlistId,
+                        oldIndex,
+                        newIndex,
+                      );
+                    },
+                    itemBuilder: (context, index) {
+                      final symbol = watchlist.symbols[index];
+                      return Dismissible(
+                        key: ValueKey(symbol),
+                        direction: DismissDirection.endToStart,
+                        background: const _RemoveBackground(),
+                        onDismissed: (_) => _remove(context, symbol, index),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: StockRow(
+                            symbol: symbol,
+                            index: index,
+                            onTap: () => _openTrade(context, symbol),
+                          ),
                         ),
-                      ),
-                      onDismissed: (_) => _remove(context, symbol, index),
-                      child: StockRow(
-                        symbol: symbol,
-                        index: index,
-                        onTap: () => _openTrade(context, symbol),
-                      ),
-                    );
-                  },
-                ),
+                      );
+                    },
+                  ),
+          ),
         );
       },
+    );
+  }
+
+  /// Lifts the dragged card with a soft shadow and teal outline.
+  static Widget _liftWhileDragging(
+    Widget child,
+    int index,
+    Animation<double> animation,
+  ) {
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final t = Curves.easeOut.transform(animation.value);
+        return Transform.scale(
+          scale: 1 + 0.02 * t,
+          child: Material(
+            color: Colors.transparent,
+            elevation: 12 * t,
+            shadowColor: AppColors.teal.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(16),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RemoveBackground extends StatelessWidget {
+  const _RemoveBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.loss.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.loss.withValues(alpha: 0.4)),
+        ),
+        child: const Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.delete_outline_rounded, color: AppColors.loss),
+                SizedBox(width: 6),
+                Text(
+                  'Remove',
+                  style: TextStyle(
+                    color: AppColors.loss,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

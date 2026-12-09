@@ -4,7 +4,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/app_router.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/price_formatter.dart';
+import '../../../../core/widgets/change_badge.dart';
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/fade_in.dart';
+import '../../../../core/widgets/stock_avatar.dart';
 import '../../../market_data/domain/entities/stock.dart';
 import '../../../market_data/presentation/cubit/market_cubit.dart';
 import '../../domain/entities/order.dart';
@@ -99,7 +104,10 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
           selector: (state) => state[widget.symbol],
           builder: (context, stock) {
             if (stock == null) {
-              return Center(child: Text('Unknown symbol "${widget.symbol}"'));
+              return EmptyState(
+                icon: Icons.search_off_rounded,
+                message: 'Unknown symbol "${widget.symbol}"',
+              );
             }
             final trade = context.watch<TradeCubit>().state;
             final quantity = _validQuantity;
@@ -117,25 +125,52 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
                     balance: trade.balance!,
                     heldQuantity: trade.heldQuantity,
                   );
+            final market = MarketColors.of(context);
             final sideColor = _side == OrderSide.buy
-                ? Colors.green.shade700
-                : Colors.red.shade700;
+                ? market.gain
+                : market.loss;
+            final canSubmit =
+                quantity != null &&
+                rejection == null &&
+                !trade.isLoading &&
+                !trade.isSubmitting;
 
             return ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
-                Text('Stock', style: theme.textTheme.labelMedium),
-                Text(
-                  widget.symbol,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 16),
+                FadeIn(child: _QuoteHeader(stock: stock)),
+                const SizedBox(height: 20),
                 SegmentedButton<OrderSide>(
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.selected)
+                          ? sideColor.withValues(alpha: 0.18)
+                          : AppColors.surface,
+                    ),
+                    foregroundColor: WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.selected)
+                          ? sideColor
+                          : AppColors.textMuted,
+                    ),
+                    side: WidgetStateProperty.resolveWith(
+                      (states) => BorderSide(
+                        color: states.contains(WidgetState.selected)
+                            ? sideColor.withValues(alpha: 0.6)
+                            : AppColors.outline,
+                      ),
+                    ),
+                  ),
                   segments: [
                     for (final side in OrderSide.values)
-                      ButtonSegment(value: side, label: Text(side.label)),
+                      ButtonSegment(
+                        value: side,
+                        label: Text(side.label),
+                        icon: Icon(
+                          side == OrderSide.buy
+                              ? Icons.trending_up_rounded
+                              : Icons.trending_down_rounded,
+                        ),
+                      ),
                   ],
                   selected: {_side},
                   showSelectedIcon: false,
@@ -144,12 +179,13 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
                     setState(() => _side = s.first);
                   },
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 TextField(
                   key: const Key('quantityField'),
                   controller: _quantity,
                   autofocus: true,
                   keyboardType: TextInputType.number,
+                  style: theme.textTheme.titleMedium,
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(
@@ -158,55 +194,151 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
                   ],
                   decoration: InputDecoration(
                     labelText: 'Quantity',
-                    border: const OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.numbers_rounded),
                     errorText: _quantity.text.isNotEmpty && quantity == null
                         ? 'Enter a quantity greater than 0'
                         : rejection?.message ?? trade.error,
                   ),
                 ),
-                const SizedBox(height: 16),
-                InfoRow(
-                  label: 'LTP',
-                  value: PriceFormatter.price(stock.price),
-                  style: const TextStyle(fontFeatures: tabular),
-                ),
-                InfoRow(
-                  label: 'Order value',
-                  value: quantity == null
-                      ? '—'
-                      : PriceFormatter.price(stock.price * quantity),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: tabular,
+                const SizedBox(height: 20),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Column(
+                      children: [
+                        InfoRow(
+                          label: 'Order value',
+                          value: quantity == null
+                              ? '—'
+                              : PriceFormatter.price(stock.price * quantity),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontFeatures: tabular,
+                          ),
+                        ),
+                        const Divider(height: 20),
+                        InfoRow(
+                          label: 'Wallet balance',
+                          value: trade.balance == null
+                              ? '—'
+                              : PriceFormatter.price(trade.balance!),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontFeatures: tabular,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const Divider(height: 32),
-                InfoRow(
-                  label: 'Wallet balance',
-                  value: trade.balance == null
-                      ? '—'
-                      : PriceFormatter.price(trade.balance!),
-                  style: const TextStyle(fontFeatures: tabular),
-                ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: sideColor,
-                    minimumSize: const Size.fromHeight(48),
+                    foregroundColor: AppColors.background,
+                    minimumSize: const Size.fromHeight(54),
                   ),
-                  onPressed:
-                      quantity == null ||
-                          rejection != null ||
-                          trade.isLoading ||
-                          trade.isSubmitting
-                      ? null
-                      : () => _submit(stock, quantity),
+                  onPressed: canSubmit ? () => _submit(stock, quantity) : null,
                   child: Text('${_side.label} ${widget.symbol}'),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Market order · executes at the LTP when you submit',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ],
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Stock identity plus the live LTP and day change.
+class _QuoteHeader extends StatelessWidget {
+  const _QuoteHeader({required this.stock});
+
+  final Stock stock;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.outline),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppColors.teal.withValues(alpha: 0.14),
+            AppColors.indigo.withValues(alpha: 0.10),
+          ],
+        ),
+      ),
+      child: Row(
+        children: [
+          StockAvatar(symbol: stock.symbol, size: 48),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Stock',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  stock.symbol,
+                  style: theme.textTheme.headlineSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    'LTP',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    PriceFormatter.price(stock.price),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  ChangeBadge(
+                    direction: stock.dayChange,
+                    text:
+                        '${PriceFormatter.change(stock.dayChange)} '
+                        '(${PriceFormatter.percent(stock.dayChangePercent)})',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

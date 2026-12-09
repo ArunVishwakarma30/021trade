@@ -4,6 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/router/app_router.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/empty_state.dart';
 import '../../../market_data/presentation/cubit/market_cubit.dart';
 import '../../../trade/domain/repositories/portfolio_unit_of_work.dart';
 import '../cubit/portfolio_cubit.dart';
@@ -82,13 +84,30 @@ class _PortfolioViewState extends State<_PortfolioView> with RouteAware {
                     child: Text('Sort by ${s.label}'),
                   ),
               ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Container(
+                margin: const EdgeInsets.only(right: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.outline),
+                ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.sort),
-                    const SizedBox(width: 4),
-                    Text(sort.label),
+                    const Icon(
+                      Icons.swap_vert_rounded,
+                      size: 18,
+                      color: AppColors.teal,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      sort.label,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ],
                 ),
               ),
@@ -106,20 +125,16 @@ class _PortfolioViewState extends State<_PortfolioView> with RouteAware {
             return const Center(child: CircularProgressIndicator());
           }
           if (state.order.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'No holdings yet.\nBuy a stock to see it here.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
+            return const EmptyState(
+              icon: Icons.pie_chart_outline_rounded,
+              message: 'No holdings yet.\nBuy a stock to see it here.',
             );
           }
           return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             itemCount: state.order.length + 1,
             separatorBuilder: (_, i) =>
-                i == 0 ? const SizedBox.shrink() : const Divider(height: 1),
+                i == 0 ? const _SectionLabel() : const SizedBox(height: 10),
             itemBuilder: (context, i) {
               if (i == 0) return const PortfolioSummaryCard();
               final symbol = state.order[i - 1];
@@ -131,6 +146,24 @@ class _PortfolioViewState extends State<_PortfolioView> with RouteAware {
             },
           );
         },
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 24, 4, 12),
+      child: Text(
+        'HOLDINGS',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: AppColors.textMuted,
+          letterSpacing: 1.4,
+        ),
       ),
     );
   }

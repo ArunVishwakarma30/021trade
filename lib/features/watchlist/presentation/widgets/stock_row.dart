@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/price_formatter.dart';
+import '../../../../core/widgets/change_badge.dart';
+import '../../../../core/widgets/stock_avatar.dart';
 import '../../../market_data/domain/entities/stock.dart';
 import '../../../market_data/presentation/cubit/market_cubit.dart';
 
@@ -27,44 +30,75 @@ class StockRow extends StatelessWidget {
       builder: (context, stock) {
         final theme = Theme.of(context);
         final change = stock?.dayChange ?? 0;
-        final color = change > 0
-            ? Colors.green.shade700
-            : change < 0
-            ? Colors.red.shade700
-            : theme.colorScheme.onSurfaceVariant;
 
-        return ListTile(
-          onTap: onTap,
-          leading: ReorderableDragStartListener(
-            index: index,
-            child: const Icon(Icons.drag_handle),
-          ),
-          title: Text(
-            symbol,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          trailing: stock == null
-              ? const Text('—')
-              : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      PriceFormatter.price(stock.price),
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: 72,
+              child: Row(
+                children: [
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: const Padding(
+                      padding: EdgeInsets.fromLTRB(10, 16, 6, 16),
+                      child: Icon(Icons.drag_handle, size: 20),
                     ),
-                    Text(
-                      '${PriceFormatter.change(change)} '
-                      '(${PriceFormatter.percent(stock.dayChangePercent)})',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: color,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+                  ),
+                  StockAvatar(symbol: symbol),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          symbol,
+                          style: theme.textTheme.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'NSE',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: stock == null
+                        ? const Text('—')
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                PriceFormatter.price(stock.price),
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              ChangeBadge(
+                                direction: change,
+                                text:
+                                    '${PriceFormatter.change(change)} '
+                                    '(${PriceFormatter.percent(stock.dayChangePercent)})',
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         );
       },
     );
