@@ -3,7 +3,11 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/database_helper.dart';
 import '../../domain/entities/holding.dart';
+import '../../domain/entities/order.dart';
+import '../../domain/entities/order_record.dart';
+import '../../domain/entities/order_side.dart';
 import '../../domain/repositories/holdings_repository.dart';
+import '../../domain/repositories/order_history_repository.dart';
 import '../../domain/repositories/portfolio_unit_of_work.dart';
 import '../../domain/repositories/wallet_repository.dart';
 
@@ -11,6 +15,7 @@ typedef _Executor = Future<DatabaseExecutor> Function();
 
 const _wallet = DatabaseHelper.walletTable;
 const _holdings = DatabaseHelper.holdingsTable;
+const _orders = DatabaseHelper.ordersTable;
 
 /// Reads and writes the single wallet row.
 class WalletRepositoryImpl implements WalletRepository {
@@ -98,6 +103,48 @@ class HoldingsRepositoryImpl implements HoldingsRepository {
   }
 }
 
+class OrderHistoryRepositoryImpl implements OrderHistoryRepository {
+  OrderHistoryRepositoryImpl(this._executor);
+
+  final _Executor _executor;
+
+  @override
+  Future<int> recordOrder(OrderReceipt receipt) async {
+    final db = await _executor();
+    final o = receipt.order;
+    return db.insert(_orders, {
+      'side': o.side.name,
+      'symbol': o.symbol,
+      'quantity': o.quantity,
+      'price': o.price,
+      'value': o.value,
+      'balance_after': receipt.balanceAfter,
+      'executed_at': receipt.executedAt.toUtc().millisecondsSinceEpoch,
+    });
+  }
+
+  @override
+  Future<List<OrderRecord>> getOrders() async {
+    final db = await _executor();
+    final rows = await db.query(_orders, orderBy: 'executed_at DESC, id DESC');
+    return [
+      for (final r in rows)
+        OrderRecord(
+          id: r['id']! as int,
+          side: OrderSide.values.byName(r['side']! as String),
+          symbol: r['symbol']! as String,
+          quantity: r['quantity']! as int,
+          price: r['price']! as int,
+          balanceAfter: r['balance_after']! as int,
+          executedAt: DateTime.fromMillisecondsSinceEpoch(
+            r['executed_at']! as int,
+            isUtc: true,
+          ).toLocal(),
+        ),
+    ];
+  }
+}
+
 /// SQLite-backed [PortfolioUnitOfWork].
 class PortfolioUnitOfWorkImpl implements PortfolioUnitOfWork {
   PortfolioUnitOfWorkImpl(DatabaseHelper helper)
@@ -116,16 +163,19 @@ class PortfolioUnitOfWorkImpl implements PortfolioUnitOfWork {
   HoldingsRepository get holdings => HoldingsRepositoryImpl(_db);
 
   @override
-  Future<T> run<T>(
-    Future<T> Function(WalletRepository wallet, HoldingsRepository holdings)
-    body,
-  ) async {
+  OrderHistoryRepository get orders => OrderHistoryRepositoryImpl(_db);
+
+  @override
+  Future<T> run<T>(Future<T> Function(PortfolioTransaction tx) body) async {
     final db = await _db();
     return db.transaction((txn) {
       Future<DatabaseExecutor> executor() async => txn;
       return body(
-        WalletRepositoryImpl(executor),
-        HoldingsRepositoryImpl(executor),
+        PortfolioTransaction(
+          wallet: WalletRepositoryImpl(executor),
+          holdings: HoldingsRepositoryImpl(executor),
+          orders: OrderHistoryRepositoryImpl(executor),
+        ),
       );
     });
   }

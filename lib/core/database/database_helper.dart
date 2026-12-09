@@ -13,12 +13,14 @@ class DatabaseHelper {
   static const String _databaseName = 'app_database.db';
 
   /// v1: no tables. v2: watchlists + watchlist_stocks. v3: wallet + holdings.
-  static const int databaseVersion = 3;
+  /// v4: orders (order history).
+  static const int databaseVersion = 4;
 
   static const String watchlistsTable = 'watchlists';
   static const String watchlistStocksTable = 'watchlist_stocks';
   static const String walletTable = 'wallet';
   static const String holdingsTable = 'holdings';
+  static const String ordersTable = 'orders';
 
   /// The wallet has a single row with this id.
   static const int walletId = 1;
@@ -57,6 +59,7 @@ class DatabaseHelper {
   static Future<void> onCreate(Database db, int version) async {
     await _createWatchlistTables(db);
     await _createPortfolioTables(db);
+    await _createOrdersTable(db);
   }
 
   static Future<void> onUpgrade(
@@ -67,6 +70,7 @@ class DatabaseHelper {
     // Apply each step between oldVersion and newVersion, in order.
     if (oldVersion < 2 && newVersion >= 2) await _createWatchlistTables(db);
     if (oldVersion < 3 && newVersion >= 3) await _createPortfolioTables(db);
+    if (oldVersion < 4 && newVersion >= 4) await _createOrdersTable(db);
   }
 
   static Future<void> _createWatchlistTables(Database db) async {
@@ -111,6 +115,25 @@ class DatabaseHelper {
         avg_cost INTEGER NOT NULL CHECK (avg_cost >= 0)
       )
     ''');
+  }
+
+  static Future<void> _createOrdersTable(Database db) async {
+    // Append-only history. Amounts in paise; executed_at in UTC epoch ms.
+    await db.execute('''
+      CREATE TABLE $ordersTable (
+        id INTEGER PRIMARY KEY,
+        side TEXT NOT NULL CHECK (side IN ('buy', 'sell')),
+        symbol TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        price INTEGER NOT NULL CHECK (price > 0),
+        value INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL CHECK (balance_after >= 0),
+        executed_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_orders_executed_at ON $ordersTable (executed_at)',
+    );
   }
 
   Future<void> close() async {
