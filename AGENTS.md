@@ -9,11 +9,11 @@ Read this file before starting work. **After every feature implementation or cha
 ## Structure
 ```
 lib/
-  main.dart                         # initDependencies(); MyApp(marketDataService, watchlistRepository) = MultiBlocProvider(MarketCubit eager, WatchlistsCubit..load()) + MaterialApp.router
+  main.dart                         # initDependencies(); MyApp(marketDataService, watchlistRepository, portfolio) = RepositoryProvider<PortfolioUnitOfWork> + MultiBlocProvider(MarketCubit eager, WatchlistsCubit..load()) + MaterialApp.router
   core/
-    database/database_helper.dart   # Singleton; app_database.db v2; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
-    di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository
-    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket
+    database/database_helper.dart   # Singleton; app_database.db v3; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
+    di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository, PortfolioUnitOfWork
+    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket, '/order-confirmation' (extra: OrderReceipt)
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
   features/
@@ -27,7 +27,15 @@ lib/
       presentation/widgets/market_overview_row.dart # stateful row: own-symbol distinct subscription + green/red flash AnimationController
     trade/
       domain/entities/order_side.dart              # enum OrderSide { buy, sell } with label
-      presentation/pages/trade_ticket_page.dart    # Buy/Sell form: live LTP (BlocSelector), qty (digits only, >0), order value = qty*LTP, placeholder wallet; submit only logs
+      domain/entities/holding.dart                 # Holding(symbol, quantity, avgCost paise/share)
+      domain/entities/order.dart                   # OrderRequest, OrderReceipt, sealed OrderRejection (InsufficientFunds/InsufficientHoldings/InvalidOrder)
+      domain/repositories/{wallet,holdings}_repository.dart, portfolio_unit_of_work.dart  # run(body) = one atomic transaction
+      domain/usecases/place_order.dart             # PlaceOrder: ALL buy/sell rules live here
+      data/repositories/portfolio_repositories_impl.dart  # Wallet/Holdings impls over a DatabaseExecutor + PortfolioUnitOfWorkImpl(.withDatabase for tests)
+      presentation/cubit/trade_cubit.dart (+ trade_state.dart)  # per-ticket: load balance/held qty, submit -> receipt or inline error
+      presentation/pages/trade_ticket_page.dart    # form (fields unchanged since the UI phase); creates its own TradeCubit; on receipt -> pushReplacement(confirmation)
+      presentation/pages/order_confirmation_page.dart  # receipt summary; Done pops (or go('/'))
+      presentation/widgets/info_row.dart           # label/value row that scales long values down
     watchlist/
       domain/entities/watchlist.dart         # Watchlist(int id, name, symbols): unique symbols, ordered; id = DB row id
       domain/repositories/watchlist_repository.dart   # abstract WatchlistRepository
@@ -42,7 +50,9 @@ test/
   features/watchlist/watchlists_cubit_test.dart           # against in-memory SQLite, incl. simulated restart
   features/watchlist/watchlist_repository_impl_test.dart  # SQL behaviour, FK, v1->v2 upgrade
   features/market_data/market_overview_page_test.dart  # rows, flash colour/fade, tick-rate menu at 50/s
-  features/trade/trade_ticket_page_test.dart  # navigation from a watchlist row, validation, live value, sell toggle
+  features/trade/trade_ticket_page_test.dart  # form, buy -> confirmation -> Done, inline errors, sell-all
+  features/trade/place_order_test.dart        # order rules on real SQLite: avg cost, rollback, concurrency, CHECKs, v2->v3 upgrade
+  helpers/in_memory_portfolio.dart            # fake PortfolioUnitOfWork for widget tests (rolls back on throw)
   helpers/test_database.dart        # openTestDatabase(): in-memory sqflite_common_ffi DB with the app schema
   helpers/in_memory_watchlist_repository.dart  # fake repo for widget tests
   widget_test.dart                  # end-to-end app flow (create list, add stock, live price, drag reorder, swipe remove)
@@ -58,11 +68,13 @@ test/
 - Registered in get_it. UI reads prices through `MarketCubit`, which `main.dart` creates eagerly (`lazy: false`) so the feed starts at launch.
 - `MyApp` takes the service as a constructor arg so tests can inject `MarketDataService.test()`. Stop it at the end of the test body.
 
-## Database Schema (v2)
+## Database Schema (v3)
 - `watchlists(id INTEGER PK, name TEXT NOT NULL)`
 - `watchlist_stocks(id INTEGER PK, watchlist_id INTEGER NOT NULL FK->watchlists ON DELETE CASCADE, symbol TEXT NOT NULL, position INTEGER NOT NULL, UNIQUE(watchlist_id, symbol))` plus an index on (watchlist_id, position)
 - Positions are 0-based and contiguous. addStock shifts later rows down, removeStock closes the gap, reorderStocks rewrites all of them.
-- Migrations: bump `DatabaseHelper.databaseVersion`, add a step in `onUpgrade` (`if (oldVersion < N)`) and mirror it in `onCreate`.
+- `wallet(id INTEGER PK, balance INTEGER NOT NULL CHECK >= 0)`: a single row `id = DatabaseHelper.walletId` (1), seeded with `initialWalletBalance` (₹1,00,000 = 10000000 paise)
+- `holdings(symbol TEXT PK, quantity INTEGER NOT NULL CHECK > 0, avg_cost INTEGER NOT NULL CHECK >= 0)`: a row exists only while quantity > 0
+- Migrations: bump `DatabaseHelper.databaseVersion` and add a guarded step in `onUpgrade` (`if (oldVersion < N && newVersion >= N)`). Make `onCreate` produce the same final schema.
 
 ## Watchlist Persistence Model
 - `WatchlistsCubit` starts with `isLoading: true`. `load()` is called on creation in `main.dart`, and WatchlistsPage shows a spinner until it finishes.
@@ -74,6 +86,13 @@ test/
 - Rows have a fixed height (64). The flash restarts from full on each new tick for that symbol.
 - Change/% are measured from the open, the same as in watchlists. Flash direction comes from the last tick.
 - The tick rate is global: changing it affects every screen. Default is 5/s.
+
+## Order Execution Rules (PlaceOrder)
+- Everything is integer paise. `value = quantity * price`, where price is the LTP when Submit is tapped.
+- Buy: reject with `InsufficientFunds` if balance < value. Otherwise balance -= value and the holding is upserted with `newAvg = roundHalfUp((heldQty*avg + value) / newQty)`.
+- Sell: reject with `InsufficientHoldings` if held < qty. Otherwise balance += value, qty is reduced (avg cost unchanged), and the row is deleted at 0.
+- All reads and writes for an order run in one `PortfolioUnitOfWork.run` transaction. Any throw rolls everything back, and concurrent orders can't overspend.
+- Rejection `message` is shown inline as the quantity field's errorText. It clears when the quantity or side changes.
 
 ## Conventions
 - Each feature lives in `lib/features/<feature>/` with `data/`, `domain/` and `presentation/` layers.
@@ -95,12 +114,13 @@ test/
 | Market data engine | Done | Service + models + MarketCubit; prices not persisted |
 | Watchlists UI | Done | Row tap opens the trade ticket |
 | Watchlists persistence (SQLite) | Done | Repository + cubit wiring; DB v2 |
-| Trade ticket UI | Done (UI only) | Submit only logs the order; wallet balance is a placeholder constant |
+| Trade ticket UI | Done | |
+| Order execution + wallet/holdings persistence | Done | Market orders at LTP; no order history table |
 | Market overview | Done | Flash on tick, tick-rate control; not profiled on a real device yet |
 
 ## Next Up
-- Order logic: replace `_TradeTicketPageState._submit` (currently logs via appLogger) with real order placement.
-- Wallet: replace `kPlaceholderWalletBalancePaise` (₹1,00,000) in trade_ticket_page.dart with real wallet state. Nothing checks the balance yet.
+- Nothing shows holdings yet (no portfolio screen), and the ticket doesn't show the held quantity (TradeState.heldQuantity is loaded but not displayed).
+- No order history or audit table. No add-funds flow.
 - Market overview rows don't open the ticket yet; only watchlist rows do.
 - No user-facing error when a DB write fails: the cubit only logs and reloads.
 - flutter_screenutil is not wired yet (no `ScreenUtilInit`).
@@ -112,3 +132,4 @@ test/
 - 2026-12-09: Watchlist persistence: DB v2 schema (with v1 upgrade), WatchlistRepository + sqflite impl, cubit loads on start and persists every edit; watchlist ids are now int; dev dep sqflite_common_ffi for tests.
 - 2026-12-09: Market overview page (`/market`): live rows with up/down flash, tick-rate menu; MarketCubit gained ticksPerSecond/setTickRate; chart icon on WatchlistsPage AppBar.
 - 2026-12-09: Trade ticket UI (`/trade/:symbol`): side selector, quantity validation, live LTP and order value, placeholder wallet, submit logs only. Watchlist row tap now opens it.
+- 2026-12-09: Order execution: DB v3 (wallet + holdings), Wallet/Holdings repositories + PortfolioUnitOfWork, PlaceOrder use case, TradeCubit, inline errors on the ticket, OrderConfirmationPage. onUpgrade now respects newVersion.

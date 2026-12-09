@@ -6,6 +6,7 @@ import 'core/di/injection_container.dart';
 import 'core/router/app_router.dart';
 import 'features/market_data/data/services/market_data_service.dart';
 import 'features/market_data/presentation/cubit/market_cubit.dart';
+import 'features/trade/domain/repositories/portfolio_unit_of_work.dart';
 import 'features/watchlist/domain/repositories/watchlist_repository.dart';
 import 'features/watchlist/presentation/cubit/watchlists_cubit.dart';
 
@@ -16,6 +17,7 @@ Future<void> main() async {
     MyApp(
       marketDataService: sl<MarketDataService>(),
       watchlistRepository: sl<WatchlistRepository>(),
+      portfolio: sl<PortfolioUnitOfWork>(),
     ),
   );
 }
@@ -25,10 +27,12 @@ class MyApp extends StatefulWidget {
     super.key,
     required this.marketDataService,
     required this.watchlistRepository,
+    required this.portfolio,
   });
 
   final MarketDataService marketDataService;
   final WatchlistRepository watchlistRepository;
+  final PortfolioUnitOfWork portfolio;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -45,22 +49,25 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider(
-          lazy: false, // start the price feed at app launch
-          create: (_) => MarketCubit(widget.marketDataService),
+    return RepositoryProvider<PortfolioUnitOfWork>.value(
+      value: widget.portfolio,
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(
+            lazy: false, // start the price feed at app launch
+            create: (_) => MarketCubit(widget.marketDataService),
+          ),
+          BlocProvider(
+            create: (_) => WatchlistsCubit(widget.watchlistRepository)..load(),
+          ),
+        ],
+        child: MaterialApp.router(
+          title: 'Watchlists',
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+          ),
+          routerConfig: _router,
         ),
-        BlocProvider(
-          create: (_) => WatchlistsCubit(widget.watchlistRepository)..load(),
-        ),
-      ],
-      child: MaterialApp.router(
-        title: 'Watchlists',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        ),
-        routerConfig: _router,
       ),
     );
   }

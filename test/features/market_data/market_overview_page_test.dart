@@ -8,6 +8,7 @@ import 'package:test_app/features/market_data/domain/entities/price_tick.dart';
 import 'package:test_app/features/market_data/presentation/widgets/market_overview_row.dart';
 import 'package:test_app/main.dart';
 
+import '../../helpers/in_memory_portfolio.dart';
 import '../../helpers/in_memory_watchlist_repository.dart';
 
 Color _flashColorOf(WidgetTester tester, String symbol) {
@@ -36,6 +37,7 @@ void main() {
     await tester.pumpWidget(
       MyApp(
         marketDataService: service,
+        portfolio: InMemoryPortfolio(),
         watchlistRepository: InMemoryWatchlistRepository(),
       ),
     );

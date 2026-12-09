@@ -7,6 +7,7 @@ import 'package:test_app/features/market_data/data/services/market_data_service.
 import 'package:test_app/features/watchlist/domain/entities/watchlist.dart';
 import 'package:test_app/main.dart';
 
+import 'helpers/in_memory_portfolio.dart';
 import 'helpers/in_memory_watchlist_repository.dart';
 
 void main() {
@@ -21,6 +22,7 @@ void main() {
     await tester.pumpWidget(
       MyApp(
         marketDataService: service,
+        portfolio: InMemoryPortfolio(),
         watchlistRepository: InMemoryWatchlistRepository(),
       ),
     );
@@ -101,6 +103,7 @@ void main() {
     await tester.pumpWidget(
       MyApp(
         marketDataService: service,
+        portfolio: InMemoryPortfolio(),
         watchlistRepository: InMemoryWatchlistRepository([
           Watchlist(id: 7, name: 'Saved', symbols: const ['ITC', 'LT']),
         ]),

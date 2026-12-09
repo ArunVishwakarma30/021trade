@@ -12,11 +12,19 @@ class DatabaseHelper {
 
   static const String _databaseName = 'app_database.db';
 
-  /// v1: no tables. v2: watchlists + watchlist_stocks.
-  static const int databaseVersion = 2;
+  /// v1: no tables. v2: watchlists + watchlist_stocks. v3: wallet + holdings.
+  static const int databaseVersion = 3;
 
   static const String watchlistsTable = 'watchlists';
   static const String watchlistStocksTable = 'watchlist_stocks';
+  static const String walletTable = 'wallet';
+  static const String holdingsTable = 'holdings';
+
+  /// The wallet has a single row with this id.
+  static const int walletId = 1;
+
+  /// Starting wallet balance: ₹1,00,000.00 in paise.
+  static const int initialWalletBalance = 10000000;
 
   Database? _database;
 
@@ -45,6 +53,7 @@ class DatabaseHelper {
 
   static Future<void> onCreate(Database db, int version) async {
     await _createWatchlistTables(db);
+    await _createPortfolioTables(db);
   }
 
   static Future<void> onUpgrade(
@@ -52,7 +61,9 @@ class DatabaseHelper {
     int oldVersion,
     int newVersion,
   ) async {
-    if (oldVersion < 2) await _createWatchlistTables(db);
+    // Apply each step between oldVersion and newVersion, in order.
+    if (oldVersion < 2 && newVersion >= 2) await _createWatchlistTables(db);
+    if (oldVersion < 3 && newVersion >= 3) await _createPortfolioTables(db);
   }
 
   static Future<void> _createWatchlistTables(Database db) async {
@@ -76,6 +87,27 @@ class DatabaseHelper {
       'CREATE INDEX idx_watchlist_stocks_position '
       'ON $watchlistStocksTable (watchlist_id, position)',
     );
+  }
+
+  static Future<void> _createPortfolioTables(Database db) async {
+    // Amounts are integer paise.
+    await db.execute('''
+      CREATE TABLE $walletTable (
+        id INTEGER PRIMARY KEY,
+        balance INTEGER NOT NULL CHECK (balance >= 0)
+      )
+    ''');
+    await db.insert(walletTable, {
+      'id': walletId,
+      'balance': initialWalletBalance,
+    });
+    await db.execute('''
+      CREATE TABLE $holdingsTable (
+        symbol TEXT PRIMARY KEY,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        avg_cost INTEGER NOT NULL CHECK (avg_cost >= 0)
+      )
+    ''');
   }
 
   Future<void> close() async {
