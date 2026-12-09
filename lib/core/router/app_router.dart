@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/market_data/presentation/pages/market_overview_page.dart';
@@ -19,8 +20,15 @@ class AppRoutes {
   static const String portfolio = '/portfolio';
 }
 
-GoRouter createAppRouter() => GoRouter(
+/// App-wide [RouteObserver]. Pages that mix in [RouteAware] subscribe to it,
+/// e.g. to refresh when a page pushed on top of them is popped.
+typedef AppRouteObserver = RouteObserver<ModalRoute<void>>;
+
+GoRouter createAppRouter({
+  List<NavigatorObserver> observers = const [],
+}) => GoRouter(
   initialLocation: AppRoutes.watchlists,
+  observers: observers,
   routes: [
     GoRoute(
       path: AppRoutes.watchlists,
