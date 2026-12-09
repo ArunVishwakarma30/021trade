@@ -65,6 +65,11 @@ class WatchlistsPage extends StatelessWidget {
         title: const Text('Watchlists'),
         actions: [
           IconButton(
+            tooltip: 'Holdings',
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            onPressed: () => context.push(AppRoutes.portfolio),
+          ),
+          IconButton(
             tooltip: 'Market overview',
             icon: const Icon(Icons.show_chart),
             onPressed: () => context.push(AppRoutes.marketOverview),
