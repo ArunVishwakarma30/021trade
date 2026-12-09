@@ -10,6 +10,7 @@ import '../../../market_data/presentation/cubit/market_cubit.dart';
 import '../../domain/entities/order.dart';
 import '../../domain/entities/order_side.dart';
 import '../../domain/repositories/portfolio_unit_of_work.dart';
+import '../../domain/usecases/place_order.dart';
 import '../cubit/trade_cubit.dart';
 import '../cubit/trade_state.dart';
 import '../widgets/info_row.dart';
@@ -102,6 +103,20 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
             }
             final trade = context.watch<TradeCubit>().state;
             final quantity = _validQuantity;
+            // Live check as the user types and as LTP moves: blocks Submit
+            // with the same rules PlaceOrder re-checks inside its transaction.
+            final rejection = quantity == null || trade.balance == null
+                ? null
+                : PlaceOrder.validate(
+                    OrderRequest(
+                      side: _side,
+                      symbol: stock.symbol,
+                      quantity: quantity,
+                      price: stock.price,
+                    ),
+                    balance: trade.balance!,
+                    heldQuantity: trade.heldQuantity,
+                  );
             final sideColor = _side == OrderSide.buy
                 ? Colors.green.shade700
                 : Colors.red.shade700;
@@ -146,7 +161,7 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
                     border: const OutlineInputBorder(),
                     errorText: _quantity.text.isNotEmpty && quantity == null
                         ? 'Enter a quantity greater than 0'
-                        : trade.error,
+                        : rejection?.message ?? trade.error,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -180,7 +195,10 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
                     minimumSize: const Size.fromHeight(48),
                   ),
                   onPressed:
-                      quantity == null || trade.isLoading || trade.isSubmitting
+                      quantity == null ||
+                          rejection != null ||
+                          trade.isLoading ||
+                          trade.isSubmitting
                       ? null
                       : () => _submit(stock, quantity),
                   child: Text('${_side.label} ${widget.symbol}'),

@@ -62,7 +62,10 @@ void main() {
     );
     await cubit.load();
     await cubit.submit(_buy(1, 1000));
-    expect(cubit.state.error, 'Insufficient balance');
+    expect(
+      cubit.state.error,
+      'Insufficient balance: order value ₹10.00, available ₹1.00',
+    );
     expect(cubit.state.receipt, isNull);
     expect(cubit.state.isSubmitting, isFalse);
     cubit.clearError();

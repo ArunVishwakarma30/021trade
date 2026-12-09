@@ -172,6 +172,25 @@ void main() {
     expect(orders.first.executedAt.toUtc(), DateTime.utc(2026, 1, 1, 9, 15, 1));
   });
 
+  test('validate mirrors the execution rules', () {
+    OrderRejection? v(OrderRequest o, {int balance = 1000, int held = 0}) =>
+        PlaceOrder.validate(o, balance: balance, heldQuantity: held);
+    expect(v(buy('X', 1, 1000)), isNull); // exactly affordable
+    expect(v(buy('X', 1, 1001)), isA<InsufficientFunds>());
+    expect(v(buy('X', 0, 10)), isA<InvalidOrder>());
+    expect(v(sell('X', 1, 10)), isA<InsufficientHoldings>());
+    expect(v(sell('X', 3, 10), held: 3), isNull);
+    expect(v(sell('X', 4, 10), held: 3), isA<InsufficientHoldings>());
+    expect(
+      v(buy('X', 3, 50000), balance: 100000)!.message,
+      'Insufficient balance: order value ₹1,500.00, available ₹1,000.00',
+    );
+    expect(
+      v(sell('X', 1, 10))!.message,
+      "You don't hold any shares of this stock",
+    );
+  });
+
   test('concurrent orders cannot overspend', () async {
     // Each costs 60% of the balance; only one may succeed.
     final results = await Future.wait([
