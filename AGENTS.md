@@ -13,7 +13,7 @@ lib/
   core/
     database/database_helper.dart   # Singleton; app_database.db v3; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
     di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository, PortfolioUnitOfWork
-    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket, '/order-confirmation' (extra: OrderReceipt)
+    router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail, '/market' overview, '/trade/:symbol' ticket, '/order-confirmation' (extra: OrderReceipt), '/portfolio'
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
   features/
@@ -25,6 +25,11 @@ lib/
       presentation/cubit/market_cubit.dart   # MarketCubit: MarketState(Map<symbol, Stock>) refreshed on every tick; starts the service; ticksPerSecond / setTickRate()
       presentation/pages/market_overview_page.dart  # all 10 stocks; AppBar tick-rate menu (1..200/s); opened from the WatchlistsPage AppBar chart icon
       presentation/widgets/market_overview_row.dart # stateful row: own-symbol distinct subscription + green/red flash AnimationController
+    portfolio/
+      domain/entities/portfolio_position.dart      # PortfolioPosition(holding, ltp): invested/currentValue/pnl/pnlPercent; PortfolioSummary.of(positions)
+      presentation/cubit/portfolio_cubit.dart (+ portfolio_state.dart)  # holdings via PortfolioUnitOfWork.holdings + live prices from MarketCubit; PortfolioSort {pnl, value, symbol}
+      presentation/pages/portfolio_page.dart       # summary card + rows; sort menu; row tap -> /trade/:symbol; reloads when it becomes the top route again
+      presentation/widgets/{holding_row,portfolio_summary_card,pnl_text}.dart  # BlocSelector-scoped so a tick rebuilds only what changed
     trade/
       domain/entities/order_side.dart              # enum OrderSide { buy, sell } with label
       domain/entities/holding.dart                 # Holding(symbol, quantity, avgCost paise/share)
@@ -52,6 +57,8 @@ test/
   features/market_data/market_overview_page_test.dart  # rows, flash colour/fade, tick-rate menu at 50/s
   features/trade/trade_ticket_page_test.dart  # form, buy -> confirmation -> Done, inline errors, sell-all
   features/trade/place_order_test.dart        # order rules on real SQLite: avg cost, rollback, concurrency, CHECKs, v2->v3 upgrade
+  features/portfolio/portfolio_cubit_test.dart  # maths, sorting, throttled resort, ignores unheld ticks (fakeAsync)
+  features/portfolio/portfolio_page_test.dart   # empty state, live summary, sort menu, sell from portfolio -> refreshed on return
   helpers/in_memory_portfolio.dart            # fake PortfolioUnitOfWork for widget tests (rolls back on throw)
   helpers/test_database.dart        # openTestDatabase(): in-memory sqflite_common_ffi DB with the app schema
   helpers/in_memory_watchlist_repository.dart  # fake repo for widget tests
@@ -94,6 +101,14 @@ test/
 - All reads and writes for an order run in one `PortfolioUnitOfWork.run` transaction. Any throw rolls everything back, and concurrent orders can't overspend.
 - Rejection `message` is shown inline as the quantity field's errorText. It clears when the quantity or side changes.
 
+## Portfolio Notes
+- P&L = qty*LTP - qty*avgCost, all in paise. A % is a double for display only. With no quote, value = invested.
+- Default sort is P&L (desc). Value is also desc, Symbol is asc, and ties break by symbol.
+- With P&L or Value sorting, rows are re-sorted at most once per `resortInterval` (1s), so they don't jump on every tick. Values update every tick.
+- The list rebuilds only when `order` changes (compare with `listEquals`: lists are re-wrapped on every copyWith, so `!=` is always true). Rows and the summary use BlocSelector.
+- Refresh after trading: `context.push` futures never complete once the ticket is `pushReplacement`d by the confirmation. So the page listens to `routerDelegate` and reloads when `GoRouter.state.matchedLocation` is `/portfolio` again. Note that `currentConfiguration.uri` does NOT reflect imperative pushes.
+- **There is no in-app entry point to `/portfolio` yet.** The task said not to alter the watchlists page, which is home. Tests navigate via `GoRouter.push`.
+
 ## Conventions
 - Each feature lives in `lib/features/<feature>/` with `data/`, `domain/` and `presentation/` layers.
 - Register dependencies in `lib/core/di/injection_container.dart`.
@@ -116,10 +131,12 @@ test/
 | Watchlists persistence (SQLite) | Done | Repository + cubit wiring; DB v2 |
 | Trade ticket UI | Done | |
 | Order execution + wallet/holdings persistence | Done | Market orders at LTP; no order history table |
+| Portfolio (holdings) view | Done | Route only, no entry button yet (see Portfolio Notes) |
 | Market overview | Done | Flash on tick, tick-rate control; not profiled on a real device yet |
 
 ## Next Up
-- Nothing shows holdings yet (no portfolio screen), and the ticket doesn't show the held quantity (TradeState.heldQuantity is loaded but not displayed).
+- Add an entry point to `/portfolio` (e.g. an icon on the WatchlistsPage AppBar, or bottom navigation). Waiting on the user's decision.
+- The ticket doesn't show the held quantity (TradeState.heldQuantity is loaded but not displayed).
 - No order history or audit table. No add-funds flow.
 - Market overview rows don't open the ticket yet; only watchlist rows do.
 - No user-facing error when a DB write fails: the cubit only logs and reloads.
@@ -133,3 +150,4 @@ test/
 - 2026-12-09: Market overview page (`/market`): live rows with up/down flash, tick-rate menu; MarketCubit gained ticksPerSecond/setTickRate; chart icon on WatchlistsPage AppBar.
 - 2026-12-09: Trade ticket UI (`/trade/:symbol`): side selector, quantity validation, live LTP and order value, placeholder wallet, submit logs only. Watchlist row tap now opens it.
 - 2026-12-09: Order execution: DB v3 (wallet + holdings), Wallet/Holdings repositories + PortfolioUnitOfWork, PlaceOrder use case, TradeCubit, inline errors on the ticket, OrderConfirmationPage. onUpgrade now respects newVersion.
+- 2026-12-10: Portfolio view (`/portfolio`): live positions, summary, P&L/value/symbol sort with throttled resort, tap -> trade, reload on return. No entry button yet.
