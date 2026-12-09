@@ -69,6 +69,9 @@ class WatchlistsPage extends StatelessWidget {
       ),
       body: BlocBuilder<WatchlistsCubit, WatchlistsState>(
         builder: (context, state) {
+          if (state.isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
           if (state.watchlists.isEmpty) {
             return const Center(
               child: Padding(

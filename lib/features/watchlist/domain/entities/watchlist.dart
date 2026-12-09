@@ -8,7 +8,7 @@ class Watchlist extends Equatable {
     List<String> symbols = const [],
   }) : symbols = List.unmodifiable(symbols);
 
-  final String id;
+  final int id;
   final String name;
   final List<String> symbols;
 

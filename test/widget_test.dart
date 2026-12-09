@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:test_app/core/utils/price_formatter.dart';
 import 'package:test_app/features/market_data/data/services/market_data_service.dart';
+import 'package:test_app/features/watchlist/domain/entities/watchlist.dart';
 import 'package:test_app/main.dart';
+
+import 'helpers/in_memory_watchlist_repository.dart';
 
 void main() {
   testWidgets('create watchlist, add stock with live price, remove it', (
@@ -15,7 +18,13 @@ void main() {
       ticksPerSecond: 20,
     );
 
-    await tester.pumpWidget(MyApp(marketDataService: service));
+    await tester.pumpWidget(
+      MyApp(
+        marketDataService: service,
+        watchlistRepository: InMemoryWatchlistRepository(),
+      ),
+    );
+    await tester.pump(); // finish loading
     expect(find.text('Watchlists'), findsOneWidget);
     expect(find.textContaining('No watchlists yet'), findsOneWidget);
 
@@ -85,5 +94,29 @@ void main() {
 
     service.stop();
     await tester.pump(const Duration(seconds: 5)); // let the snackbar expire
+  });
+
+  testWidgets('shows previously saved watchlists on startup', (tester) async {
+    final service = MarketDataService.test(random: Random(2));
+    await tester.pumpWidget(
+      MyApp(
+        marketDataService: service,
+        watchlistRepository: InMemoryWatchlistRepository([
+          Watchlist(id: 7, name: 'Saved', symbols: const ['ITC', 'LT']),
+        ]),
+      ),
+    );
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump();
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('2 stocks'), findsOneWidget);
+
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('ITC')).dy,
+      lessThan(tester.getTopLeft(find.text('LT')).dy),
+    );
+    service.stop();
   });
 }

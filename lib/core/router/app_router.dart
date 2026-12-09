@@ -7,7 +7,7 @@ class AppRoutes {
   AppRoutes._();
 
   static const String watchlists = '/';
-  static String watchlistDetail(String id) => '/watchlists/$id';
+  static String watchlistDetail(int id) => '/watchlists/$id';
 }
 
 GoRouter createAppRouter() => GoRouter(
@@ -19,8 +19,9 @@ GoRouter createAppRouter() => GoRouter(
       routes: [
         GoRoute(
           path: 'watchlists/:id',
-          builder: (_, state) =>
-              WatchlistDetailPage(watchlistId: state.pathParameters['id']!),
+          builder: (_, state) => WatchlistDetailPage(
+            watchlistId: int.tryParse(state.pathParameters['id']!) ?? -1,
+          ),
         ),
       ],
     ),

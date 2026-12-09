@@ -9,10 +9,10 @@ Read this file before starting work. **After every feature implementation or cha
 ## Structure
 ```
 lib/
-  main.dart                         # initDependencies(); MyApp(marketDataService) = MultiBlocProvider(MarketCubit eager, WatchlistsCubit) + MaterialApp.router
+  main.dart                         # initDependencies(); MyApp(marketDataService, watchlistRepository) = MultiBlocProvider(MarketCubit eager, WatchlistsCubit..load()) + MaterialApp.router
   core/
-    database/database_helper.dart   # Singleton DatabaseHelper; opens app_database.db (v1) via path_provider; onCreate empty, no tables yet
-    di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService
+    database/database_helper.dart   # Singleton; app_database.db v2; foreign_keys ON; static onConfigure/onCreate/onUpgrade (public for tests)
+    di/injection_container.dart     # get_it `sl`; registers DatabaseHelper, Database, MarketDataService, WatchlistRepository
     router/app_router.dart          # createAppRouter() (go_router); AppRoutes: '/' watchlists, '/watchlists/:id' detail
     utils/app_logger.dart           # global `appLogger` (logger pkg)
     utils/price_formatter.dart      # PriceFormatter.price/change/percent for paise -> "₹2,950.00", "+12.30", "+0.42%"
@@ -24,15 +24,20 @@ lib/
       data/services/market_data_service.dart # MarketDataService singleton (see below)
       presentation/cubit/market_cubit.dart   # MarketCubit: MarketState(Map<symbol, Stock>) refreshed on every tick; starts the service
     watchlist/
-      domain/entities/watchlist.dart         # Watchlist(id, name, symbols) — unique symbols, ordered
-      presentation/cubit/watchlists_cubit.dart (+ watchlists_state.dart)  # in-memory CRUD + add/remove/move symbols
+      domain/entities/watchlist.dart         # Watchlist(int id, name, symbols): unique symbols, ordered; id = DB row id
+      domain/repositories/watchlist_repository.dart   # abstract WatchlistRepository
+      data/repositories/watchlist_repository_impl.dart # sqflite impl via DatabaseHelper; .withDatabase(db) for tests
+      presentation/cubit/watchlists_cubit.dart (+ watchlists_state.dart)  # load() + CRUD + add/remove/move; persists via repository
       presentation/pages/watchlists_page.dart       # list; create/rename (name dialog, unique case-insensitive), delete (confirm)
       presentation/pages/watchlist_detail_page.dart # ReorderableListView (ValueKey(symbol)), swipe-to-remove + Undo, add via picker
       presentation/widgets/stock_row.dart           # BlocSelector on MarketCubit -> rebuilds only on its own symbol's tick
       presentation/widgets/{stock_picker_dialog,watchlist_name_dialog}.dart
 test/
   features/market_data/market_data_service_test.dart
-  features/watchlist/watchlists_cubit_test.dart
+  features/watchlist/watchlists_cubit_test.dart           # against in-memory SQLite, incl. simulated restart
+  features/watchlist/watchlist_repository_impl_test.dart  # SQL behaviour, FK, v1->v2 upgrade
+  helpers/test_database.dart        # openTestDatabase(): in-memory sqflite_common_ffi DB with the app schema
+  helpers/in_memory_watchlist_repository.dart  # fake repo for widget tests
   widget_test.dart                  # end-to-end app flow (create list, add stock, live price, drag reorder, swipe remove)
 ```
 
@@ -46,6 +51,16 @@ test/
 - Registered in get_it. UI reads prices through `MarketCubit`, which `main.dart` creates eagerly (`lazy: false`) so the feed starts at launch.
 - `MyApp` takes the service as a constructor arg so tests can inject `MarketDataService.test()`. Stop it at the end of the test body.
 
+## Database Schema (v2)
+- `watchlists(id INTEGER PK, name TEXT NOT NULL)`
+- `watchlist_stocks(id INTEGER PK, watchlist_id INTEGER NOT NULL FK->watchlists ON DELETE CASCADE, symbol TEXT NOT NULL, position INTEGER NOT NULL, UNIQUE(watchlist_id, symbol))` plus an index on (watchlist_id, position)
+- Positions are 0-based and contiguous. addStock shifts later rows down, removeStock closes the gap, reorderStocks rewrites all of them.
+- Migrations: bump `DatabaseHelper.databaseVersion`, add a step in `onUpgrade` (`if (oldVersion < N)`) and mirror it in `onCreate`.
+
+## Watchlist Persistence Model
+- `WatchlistsCubit` starts with `isLoading: true`. `load()` is called on creation in `main.dart`, and WatchlistsPage shows a spinner until it finishes.
+- Edits are optimistic: state is emitted first, then the write runs through a serial queue in call order. If a write fails, the error is logged and the cubit reloads from the DB. `create()` waits for the DB to get the id.
+
 ## Conventions
 - Each feature lives in `lib/features/<feature>/` with `data/`, `domain/` and `presentation/` layers.
 - Register dependencies in `lib/core/di/injection_container.dart`.
@@ -55,20 +70,24 @@ test/
 - Store money as integer paise, never as double. Format with `PriceFormatter`.
 - Rows in reorderable lists need a stable `ValueKey` on the top-level item widget.
 - Widget tests: the market feed is a periodic timer. Inject a test service and `stop()` it before the test ends.
+- Widget tests can't do real sqflite I/O inside fakeAsync. Use `InMemoryWatchlistRepository` there, and the ffi test DB for unit tests.
+- Repositories: abstract class in `domain/repositories`, implementation in `data/repositories`, registered in get_it.
 
 ## Feature Status
 | Feature | Status | Notes |
 |---------|--------|-------|
 | Project setup (deps, core/, DI, DB helper) | Done | No feature UI or logic yet |
 | Market data engine | Done | Service + models + MarketCubit; prices not persisted |
-| Watchlists UI | Done | In-memory only (lost on restart); row tap only logs the symbol |
+| Watchlists UI | Done | Row tap only logs the symbol |
+| Watchlists persistence (SQLite) | Done | Repository + cubit wiring; DB v2 |
 
 ## Next Up
 - Trade page: `WatchlistDetailPage._openTrade(symbol)` currently only logs. Add a route in `app_router.dart` and navigate from there.
-- Persist watchlists in SQLite: add tables in `DatabaseHelper._onCreate` and a repository behind `WatchlistsCubit`.
+- No user-facing error when a DB write fails: the cubit only logs and reloads.
 - flutter_screenutil is not wired yet (no `ScreenUtilInit`).
 
 ## Changelog
 - 2026-12-09: Initial setup: added dependencies, Clean Architecture folders, DatabaseHelper singleton, get_it DI.
 - 2026-12-09: Market data engine: Stock/PriceTick entities, 10 hardcoded stocks, MarketDataService singleton with a broadcast tick stream and configurable rate, unit tests.
 - 2026-12-09: Watchlists UI: multiple in-memory watchlists (create/rename/delete), detail page with live prices, picker to add stocks, drag reorder, swipe remove with undo. Added go_router, MarketCubit, PriceFormatter and appLogger. Replaced the demo counter app and its test.
+- 2026-12-09: Watchlist persistence: DB v2 schema (with v1 upgrade), WatchlistRepository + sqflite impl, cubit loads on start and persists every edit; watchlist ids are now int; dev dep sqflite_common_ffi for tests.

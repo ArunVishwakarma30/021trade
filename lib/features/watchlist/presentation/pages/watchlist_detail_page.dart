@@ -12,7 +12,7 @@ import '../widgets/stock_row.dart';
 class WatchlistDetailPage extends StatelessWidget {
   const WatchlistDetailPage({super.key, required this.watchlistId});
 
-  final String watchlistId;
+  final int watchlistId;
 
   Future<void> _addStock(BuildContext context, Watchlist watchlist) async {
     final cubit = context.read<WatchlistsCubit>();
