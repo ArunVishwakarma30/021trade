@@ -12,6 +12,8 @@ import '../cubit/watchlists_state.dart';
 import '../widgets/stock_picker_dialog.dart';
 import '../widgets/stock_row.dart';
 
+/// One watchlist: live stock rows that can be reordered (drag handle),
+/// removed (swipe, with Undo) and tapped to open the trade ticket.
 class WatchlistDetailPage extends StatelessWidget {
   const WatchlistDetailPage({super.key, required this.watchlistId});
 
@@ -22,6 +24,7 @@ class WatchlistDetailPage extends StatelessWidget {
     final symbols = context.read<MarketCubit>().symbols;
     final alreadyAdded = watchlist.symbols.toSet();
 
+    // Nothing left to pick: say so instead of opening an all-disabled list.
     if (alreadyAdded.length >= symbols.length) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -47,6 +50,7 @@ class WatchlistDetailPage extends StatelessWidget {
       ..showSnackBar(
         SnackBar(
           content: Text('Removed $symbol'),
+          // Undo re-inserts at the original index, not at the end.
           action: SnackBarAction(
             label: 'Undo',
             onPressed: () => cubit.addSymbol(watchlistId, symbol, index: index),
@@ -125,6 +129,8 @@ class WatchlistDetailPage extends StatelessWidget {
                     itemBuilder: (context, index) {
                       final symbol = watchlist.symbols[index];
                       return Dismissible(
+                        // Keyed by symbol (not index) so a row keeps its own
+                        // price binding and drag state after a reorder.
                         key: ValueKey(symbol),
                         direction: DismissDirection.endToStart,
                         background: const _RemoveBackground(),

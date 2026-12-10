@@ -64,6 +64,8 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
   @override
   void initState() {
     super.initState();
+    // Rebuild on every keystroke so order value and validation stay live;
+    // a stale submit error is cleared as soon as the user edits.
     _quantity.addListener(() {
       context.read<TradeCubit>().clearError();
       setState(() {});
@@ -92,6 +94,8 @@ class _TradeTicketViewState extends State<_TradeTicketView> {
     final theme = Theme.of(context);
     const tabular = [FontFeature.tabularFigures()];
 
+    // Navigate once, when a receipt first appears. pushReplacement drops the
+    // ticket so Back from the confirmation can't resubmit the same order.
     return BlocListener<TradeCubit, TradeState>(
       listenWhen: (prev, curr) => prev.receipt == null && curr.receipt != null,
       listener: (context, state) => context.pushReplacement(

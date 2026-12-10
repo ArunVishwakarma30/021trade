@@ -2,6 +2,8 @@ import 'package:equatable/equatable.dart';
 
 import '../../domain/entities/watchlist.dart';
 
+/// All watchlists in display order. Lists are wrapped unmodifiable so state
+/// can only change through the cubit.
 class WatchlistsState extends Equatable {
   WatchlistsState({
     List<Watchlist> watchlists = const [],

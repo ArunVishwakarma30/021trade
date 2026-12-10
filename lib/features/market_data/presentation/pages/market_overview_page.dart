@@ -13,6 +13,7 @@ class MarketOverviewPage extends StatefulWidget {
   /// Tick-rate presets (total ticks/sec across all stocks).
   static const List<double> tickRates = [1, 2, 5, 10, 25, 50, 100, 200];
 
+  /// Fixed row height, so rows never change size as prices and badges tick.
   static const double rowHeight = 64;
 
   @override
@@ -33,6 +34,7 @@ class _MarketOverviewPageState extends State<MarketOverviewPage> {
           PopupMenuButton<double>(
             tooltip: 'Tick rate',
             initialValue: rate,
+            // setState only refreshes the rate label; rows update via ticks.
             onSelected: (value) => setState(() => cubit.setTickRate(value)),
             itemBuilder: (_) => [
               for (final r in MarketOverviewPage.tickRates)

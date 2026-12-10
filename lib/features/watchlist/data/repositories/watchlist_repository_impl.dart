@@ -8,6 +8,8 @@ import '../../domain/repositories/watchlist_repository.dart';
 const _lists = DatabaseHelper.watchlistsTable;
 const _stocks = DatabaseHelper.watchlistStocksTable;
 
+/// SQLite-backed [WatchlistRepository]. Stock order is kept in a 0-based,
+/// gap-free `position` column per watchlist.
 class WatchlistRepositoryImpl implements WatchlistRepository {
   WatchlistRepositoryImpl(DatabaseHelper helper)
     : _db = (() => helper.database);
@@ -22,6 +24,7 @@ class WatchlistRepositoryImpl implements WatchlistRepository {
   @override
   Future<List<Watchlist>> getWatchlists() async {
     final db = await _db();
+    // Two queries total (not one per watchlist), grouped in memory below.
     final lists = await db.query(_lists, orderBy: 'id');
     final stocks = await db.query(
       _stocks,
@@ -78,7 +81,7 @@ class WatchlistRepositoryImpl implements WatchlistRepository {
         where: 'watchlist_id = ? AND symbol = ?',
         whereArgs: [watchlistId, symbol],
       );
-      if (existing.isNotEmpty) return;
+      if (existing.isNotEmpty) return; // already in the list: no-op
 
       final count =
           Sqflite.firstIntValue(
@@ -89,6 +92,7 @@ class WatchlistRepositoryImpl implements WatchlistRepository {
           ) ??
           0;
       final pos = position.clamp(0, count);
+      // Make room: shift everything at or after [pos] down by one.
       await txn.rawUpdate(
         'UPDATE $_stocks SET position = position + 1 '
         'WHERE watchlist_id = ? AND position >= ?',
@@ -119,6 +123,7 @@ class WatchlistRepositoryImpl implements WatchlistRepository {
         where: 'watchlist_id = ? AND symbol = ?',
         whereArgs: [watchlistId, symbol],
       );
+      // Close the gap left by the removed row.
       await txn.rawUpdate(
         'UPDATE $_stocks SET position = position - 1 '
         'WHERE watchlist_id = ? AND position > ?',
@@ -134,6 +139,8 @@ class WatchlistRepositoryImpl implements WatchlistRepository {
   ) async {
     final db = await _db();
     await db.transaction((txn) async {
+      // Rewrite every position in one batch; simpler and safer than moving
+      // a single row when the UI already knows the full new order.
       final batch = txn.batch();
       for (var i = 0; i < orderedSymbols.length; i++) {
         batch.update(

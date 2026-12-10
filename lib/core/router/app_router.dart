@@ -9,6 +9,8 @@ import '../../features/trade/presentation/pages/trade_ticket_page.dart';
 import '../../features/watchlist/presentation/pages/watchlist_detail_page.dart';
 import '../../features/watchlist/presentation/pages/watchlists_page.dart';
 
+/// Every location the app can navigate to. Use these instead of string
+/// literals so paths stay in one place.
 class AppRoutes {
   AppRoutes._();
 
@@ -24,6 +26,8 @@ class AppRoutes {
 /// e.g. to refresh when a page pushed on top of them is popped.
 typedef AppRouteObserver = RouteObserver<ModalRoute<void>>;
 
+/// Builds the app router. [observers] are attached to the root navigator
+/// (route-aware refreshes and navigation logging).
 GoRouter createAppRouter({
   List<NavigatorObserver> observers = const [],
 }) => GoRouter(
@@ -33,9 +37,12 @@ GoRouter createAppRouter({
     GoRoute(
       path: AppRoutes.watchlists,
       builder: (_, _) => const WatchlistsPage(),
+      // All screens are children of '/', so a deep link or a reload always
+      // has the watchlists page underneath and Back leads home.
       routes: [
         GoRoute(
           path: 'order-confirmation',
+          // `extra` is lost on a browser reload, so the page handles null.
           builder: (_, state) =>
               OrderConfirmationPage(receipt: state.extra as OrderReceipt?),
         ),
@@ -49,6 +56,7 @@ GoRouter createAppRouter({
         GoRoute(
           path: 'watchlists/:id',
           builder: (_, state) => WatchlistDetailPage(
+            // A malformed id maps to -1, which renders "Watchlist not found".
             watchlistId: int.tryParse(state.pathParameters['id']!) ?? -1,
           ),
         ),

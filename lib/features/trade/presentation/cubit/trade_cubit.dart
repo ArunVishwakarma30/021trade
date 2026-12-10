@@ -20,10 +20,14 @@ class TradeCubit extends Cubit<TradeState> {
   final PortfolioUnitOfWork _portfolio;
   final PlaceOrder _placeOrder;
 
+  /// Reads the wallet balance and how many shares of [symbol] are held, for
+  /// the ticket's live validation. On failure the ticket stays usable;
+  /// [PlaceOrder] re-validates against the database on submit anyway.
   Future<void> load() async {
     try {
       final balance = await _portfolio.wallet.getBalance();
       final holding = await _portfolio.holdings.getHolding(symbol);
+      // The user may have left the ticket while the query was running.
       if (isClosed) return;
       emit(
         state.copyWith(
@@ -38,6 +42,7 @@ class TradeCubit extends Cubit<TradeState> {
     }
   }
 
+  /// Hides a submit error once the user edits the order.
   void clearError() {
     if (state.error != null) emit(state.copyWith(clearError: true));
   }
@@ -45,6 +50,7 @@ class TradeCubit extends Cubit<TradeState> {
   /// Executes [order]. On success, emits a state with [TradeState.receipt];
   /// on failure, emits [TradeState.error].
   Future<void> submit(OrderRequest order) async {
+    // Ignore double taps: one order per ticket.
     if (state.isSubmitting || state.receipt != null) return;
     emit(state.copyWith(isSubmitting: true, clearError: true));
     try {
@@ -64,11 +70,15 @@ class TradeCubit extends Cubit<TradeState> {
         ),
       );
     } on OrderRejection catch (e) {
+      // Business-rule failure (e.g. balance changed since the live check):
+      // show the rule's own message inline.
       appLogger.w('Order rejected: ${e.message}');
       if (!isClosed) {
         emit(state.copyWith(isSubmitting: false, error: e.message));
       }
     } catch (e, s) {
+      // Unexpected (e.g. DB error): the transaction rolled back, so nothing
+      // changed; show a generic retry message.
       appLogger.e('Order failed', error: e, stackTrace: s);
       if (!isClosed) {
         emit(

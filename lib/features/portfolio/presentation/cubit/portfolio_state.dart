@@ -3,6 +3,7 @@ import 'package:equatable/equatable.dart';
 import '../../../trade/domain/entities/holding.dart';
 import '../../domain/entities/portfolio_position.dart';
 
+/// Holdings sort options. P&L and Value sort descending, Symbol ascending.
 enum PortfolioSort {
   pnl('P&L'),
   value('Value'),
@@ -16,6 +17,8 @@ enum PortfolioSort {
   bool get isPriceDependent => this != symbol;
 }
 
+/// Holdings plus the latest price per held symbol. [order] is the displayed
+/// row order, kept separately so prices can update without re-sorting.
 class PortfolioState extends Equatable {
   PortfolioState({
     this.isLoading = true,
