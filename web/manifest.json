@@ -1,6 +1,6 @@
 {
-    "name": "test_app",
-    "short_name": "test_app",
+    "name": "021 Trade",
+    "short_name": "021 Trade",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
