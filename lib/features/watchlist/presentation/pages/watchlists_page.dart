@@ -13,6 +13,8 @@ import '../widgets/watchlist_name_dialog.dart';
 
 enum _MenuAction { rename, delete }
 
+/// Home screen: all watchlists with create, rename and delete. The AppBar
+/// links to Holdings and the Market overview.
 class WatchlistsPage extends StatelessWidget {
   const WatchlistsPage({super.key});
 
@@ -181,6 +183,8 @@ class WatchlistsPage extends StatelessWidget {
               },
             );
           }
+          // Cross-fade between loading, empty and list states. The key only
+          // changes between those states, so ordinary list updates don't fade.
           return AnimatedSwitcher(
             duration: const Duration(milliseconds: 250),
             child: KeyedSubtree(

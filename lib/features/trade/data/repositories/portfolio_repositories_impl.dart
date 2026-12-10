@@ -11,6 +11,9 @@ import '../../domain/repositories/order_history_repository.dart';
 import '../../domain/repositories/portfolio_unit_of_work.dart';
 import '../../domain/repositories/wallet_repository.dart';
 
+/// Supplies the connection to run queries on: the plain database for one-off
+/// reads, or the open transaction inside [PortfolioUnitOfWorkImpl.run]. This
+/// lets the same repository code run inside or outside a transaction.
 typedef _Executor = Future<DatabaseExecutor> Function();
 
 const _wallet = DatabaseHelper.walletTable;
@@ -52,6 +55,7 @@ class WalletRepositoryImpl implements WalletRepository {
   }
 }
 
+/// One row per held symbol; a row exists only while quantity > 0.
 class HoldingsRepositoryImpl implements HoldingsRepository {
   HoldingsRepositoryImpl(this._executor);
 
@@ -89,6 +93,7 @@ class HoldingsRepositoryImpl implements HoldingsRepository {
       throw ArgumentError.value(holding.quantity, 'quantity', 'must be > 0');
     }
     final db = await _executor();
+    // Upsert: symbol is the primary key, so REPLACE overwrites the old row.
     await db.insert(_holdings, {
       'symbol': holding.symbol,
       'quantity': holding.quantity,
@@ -103,6 +108,7 @@ class HoldingsRepositoryImpl implements HoldingsRepository {
   }
 }
 
+/// Append-only log of executed orders.
 class OrderHistoryRepositoryImpl implements OrderHistoryRepository {
   OrderHistoryRepositoryImpl(this._executor);
 
@@ -119,6 +125,7 @@ class OrderHistoryRepositoryImpl implements OrderHistoryRepository {
       'price': o.price,
       'value': o.value,
       'balance_after': receipt.balanceAfter,
+      // Stored as UTC epoch ms so ordering is timezone-independent.
       'executed_at': receipt.executedAt.toUtc().millisecondsSinceEpoch,
     });
   }
@@ -126,6 +133,7 @@ class OrderHistoryRepositoryImpl implements OrderHistoryRepository {
   @override
   Future<List<OrderRecord>> getOrders() async {
     final db = await _executor();
+    // Newest first; id breaks ties for orders placed in the same millisecond.
     final rows = await db.query(_orders, orderBy: 'executed_at DESC, id DESC');
     return [
       for (final r in rows)
@@ -156,6 +164,8 @@ class PortfolioUnitOfWorkImpl implements PortfolioUnitOfWork {
 
   final Future<Database> Function() _db;
 
+  // Standalone repositories for reads outside an order (e.g. showing the
+  // balance). Anything that writes as part of an order goes through [run].
   @override
   WalletRepository get wallet => WalletRepositoryImpl(_db);
 
@@ -168,6 +178,8 @@ class PortfolioUnitOfWorkImpl implements PortfolioUnitOfWork {
   @override
   Future<T> run<T>(Future<T> Function(PortfolioTransaction tx) body) async {
     final db = await _db();
+    // sqflite serialises transactions, so two orders can't interleave their
+    // read-check-write steps; a throw in [body] rolls everything back.
     return db.transaction((txn) {
       Future<DatabaseExecutor> executor() async => txn;
       return body(

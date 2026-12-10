@@ -52,6 +52,8 @@ class DatabaseHelper {
   // The callbacks below are public so tests can open an in-memory database
   // with the same schema.
 
+  /// SQLite ships with foreign keys off; turn them on for every connection so
+  /// deleting a watchlist cascades to its stocks.
   static Future<void> onConfigure(Database db) async {
     await db.execute('PRAGMA foreign_keys = ON');
   }
@@ -136,6 +138,7 @@ class DatabaseHelper {
     );
   }
 
+  /// Closes the database; the next [database] call reopens it.
   Future<void> close() async {
     final db = _database;
     _database = null;

@@ -13,6 +13,7 @@ import 'features/watchlist/domain/repositories/watchlist_repository.dart';
 import 'features/watchlist/presentation/cubit/watchlists_cubit.dart';
 
 Future<void> main() async {
+  // Needed before any plugin call (sqflite/path_provider) made by DI setup.
   WidgetsFlutterBinding.ensureInitialized();
   await initDependencies();
   runApp(
@@ -24,6 +25,8 @@ Future<void> main() async {
   );
 }
 
+/// Root widget. Dependencies come in through the constructor (not read from
+/// get_it here) so tests can pass fakes such as `MarketDataService.test()`.
 class MyApp extends StatefulWidget {
   const MyApp({
     super.key,
@@ -41,6 +44,9 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  // Created once per app (not in build) so navigation state survives rebuilds.
+  // The route observer lets pages react to being revealed again (RouteAware);
+  // NavigationLogger logs every push/pop in debug builds.
   final AppRouteObserver _routeObserver = AppRouteObserver();
   late final GoRouter _router = createAppRouter(
     observers: [_routeObserver, NavigationLogger()],
@@ -65,6 +71,8 @@ class _MyAppState extends State<MyApp> {
             lazy: false, // start the price feed at app launch
             create: (_) => MarketCubit(widget.marketDataService),
           ),
+          // Loads saved watchlists from SQLite immediately; the home page
+          // shows a spinner until it finishes.
           BlocProvider(
             create: (_) => WatchlistsCubit(widget.watchlistRepository)..load(),
           ),
@@ -72,6 +80,7 @@ class _MyAppState extends State<MyApp> {
         child: MaterialApp.router(
           title: '021 Trade',
           debugShowCheckedModeBanner: false,
+          // The app ships a dark design only, regardless of the OS setting.
           theme: AppTheme.dark(),
           darkTheme: AppTheme.dark(),
           themeMode: ThemeMode.dark,
